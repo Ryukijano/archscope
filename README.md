@@ -69,27 +69,26 @@ This runs two planar arms drawn with numpy, driven by an untrained conv+MLP poli
 
 ## 3. Bring your own model
 
-A policy is a class with three methods. Run it in its own Python environment, which is common for large models with pinned dependencies:
+A policy is a class with three methods. It can run in its own Python environment, which large models with pinned dependencies often need:
 
 ```python
 from archscope.robot.interfaces import Policy
+from archscope.robot.types import Box, Camera, PolicySpec, Turn
 
 class MyPolicy(Policy):
     def describe(self):
-        return {
-            "name": "MyVLA",
-            "inputs": {"cameras": [{"key": "front", "height": 224, "width": 224}],
-                       "state": {"kind": "joint_pos_7dof", "dim": 8}},
-            "action": {"kind": "joint_pos_7dof", "dim": 8, "chunk_steps": 10},
-        }
+        return PolicySpec(
+            name="MyVLA", cameras=(Camera("front", 224, 224),),
+            state_kind="joint_pos_7dof", state_dim=8,
+            action_kind="joint_pos_7dof", action_dim=8, chunk_steps=10,
+        )
 
     def reset(self): ...
 
     def act(self, images, state, prompt):
-        chunk = ...  # (10, 8) numpy array
-        return {"turn": "action", "chunk": chunk,
-                "text": "optional reasoning", "tokens": ["optional"],
-                "boxes": [{"camera": "front", "label": "cup", "box": [0.4, 0.3, 0.6, 0.5]}]}
+        chunk = ...  # (10, 8) array
+        return Turn(kind="action", chunk=chunk, text="optional reasoning",
+                    boxes=(Box("cup", (0.4, 0.3, 0.6, 0.5), camera="front"),))
 
     def module(self):
         return self.model  # optional: archscope then shows its architecture and activations
@@ -100,7 +99,7 @@ archscope policy my_policy.py:MyPolicy --port 8797      # in the model's environ
 archscope serve --station-port 8796 --policy-port 8797  # in the robot's environment
 ```
 
-A **robot adapter** (`archscope.robot.interfaces.Embodiment`) maps joints to the policy's state and plans an action chunk into joint targets. Optionally it also implements gripper jogging. A **station** is any simulator that answers the small set of operations listed in [`archscope/robot/station.py`](archscope/robot/station.py). `archscope.isaac.server` implements those operations for Isaac Sim; you supply only the scene.
+A **robot adapter** (`Embodiment` in [`archscope/robot/interfaces.py`](archscope/robot/interfaces.py)) maps joints to the policy's state and plans an action chunk into joint targets. It can also support jogging the grippers by hand. A **station** is a simulator behind the `Station` interface in the same file. `archscope.isaac.server` implements it for Isaac Sim, so for Isaac you supply only the scene. [docs/architecture.md](docs/architecture.md) shows how the pieces connect.
 
 ## 4. A real example: Ora on two YAM arms in Isaac Sim
 
@@ -116,8 +115,8 @@ See [its README](examples/ora_yam/README.md).
 ## Security
 
 - The web app binds `127.0.0.1` unless you pass `--host`.
-- Policy and station processes bind `127.0.0.1` only. They authenticate with a random key in `~/.config/archscope/rpc.key`, created with mode 0600 on first use.
-- The process-to-process channel uses Python's `multiprocessing.connection`, which unpickles what it receives. Do not share that key, and do not expose the station or policy ports.
+- Policy and station processes bind `127.0.0.1` only. A client must first present the token in `~/.config/archscope/rpc.key`, which is created with mode 0600 on first use.
+- Messages between processes are JSON plus raw array bytes. Nothing is unpickled.
 - The web app has no login. Only open it to networks you trust.
 
 ## Status

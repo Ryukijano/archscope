@@ -69,7 +69,6 @@ class App:
             "stream_url": self.stream_url,
         }
 
-    # ---- episodes ----
     def run(self, prompt: str, chunks: int, reset: bool) -> dict[str, Any]:
         robot, connected = self._require_parts()
         if self.problems:
@@ -97,7 +96,6 @@ class App:
     def stop(self) -> dict[str, Any]:
         return self.episode.stop()
 
-    # ---- manual control ----
     def robot_state(self) -> dict[str, Any]:
         robot = self._require_robot()
         state = robot.station.state()

@@ -31,7 +31,7 @@ NEXT: dict[Status, tuple[Status, ...]] = {
     Status.STOPPING: (Status.STOPPED, Status.ERROR),
 }
 
-# body(episode_id, should_stop, publish_step) runs the episode; it returns when done or when should_stop() is true
+# Called as body(episode_id, should_stop, publish_step); returns when finished or once should_stop() is true.
 Body = Callable[[str, Callable[[], bool], Callable[[dict[str, Any]], None]], None]
 
 
