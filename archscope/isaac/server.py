@@ -110,12 +110,15 @@ class StationServer:
         home = np.asarray(self.scene.home(), np.float64)
         self.robot.set_joints(home, teleport=True)
         self.target = home
-        # settle: up to 2 s of physics until every joint is within 0.01 rad of home
-        for i in range(round(2.0 / self.scene.physics_dt)):
+        # settle: up to 3 s of physics, until every joint has stayed within 0.002 rad of home for 0.1 s
+        calm, every = 0, max(1, round(0.02 / self.scene.physics_dt))
+        for i in range(round(3.0 / self.scene.physics_dt)):
             self.robot.set_joints(home)
             self.world.step(render=False)
-            if i % 20 == 19 and np.abs(self.robot.joint_state() - home).max() < 0.01:
-                break
+            if i % every == every - 1:
+                calm = calm + 1 if np.abs(self.robot.joint_state() - home).max() < 0.002 else 0
+                if calm >= 5:
+                    break
         self.world.render()
         return {"joints": self.robot.joint_state().tolist(), "sim_time": self.sim_time()}
 

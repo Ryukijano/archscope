@@ -272,6 +272,7 @@ class Station:
             part = np.where(np.isnan(part), current, part).astype(np.float32)
             if teleport:
                 art.set_joint_positions(part)
+                art.set_joint_velocities(np.zeros_like(part))
             art.apply_action(ArticulationAction(joint_positions=part))
 
     def joint_state(self) -> np.ndarray:

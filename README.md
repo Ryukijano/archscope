@@ -4,7 +4,7 @@ See inside a PyTorch model while a robot runs it.
 
 archscope does two jobs:
 
-1. **`torch.summary`, but useful for modern models.** It folds repeated layers into patterns (`8 × [GatedDeltaNet ×3, Attention]`), labels each module by what it does (attention, recurrent, MLP, norm, vision…), and reads 9B-parameter Hugging Face models in about a second without downloading weights.
+1. **`torch.summary`, but useful for modern models.** It folds repeated layers into patterns (`8 × [GatedDeltaNet ×3, Attention]`), labels each module by what it does (attention, recurrent, MLP, norm, vision…), and reads a 9B-parameter Hugging Face model in about 3 seconds without downloading its weights.
 2. **A local web app for robot policies.** You type a task, the policy drives a robot in a simulator, and each step shows:
    - what the model saw
    - what it wrote
@@ -23,6 +23,8 @@ Nothing in the app is specific to one model or robot. A **policy adapter** says 
 pip install -e .            # the app: numpy + Pillow only
 pip install -e ".[hf]"      # + torch and transformers, for model summaries
 ```
+
+Newer architectures need a transformers version that knows them. Qwen3.5, for example, needs transformers 5.x.
 
 ## 1. Summarize any model
 
@@ -127,7 +129,7 @@ This is an early research tool.
 | Hardware | DGX Spark (aarch64, GB10) |
 | Simulator | Isaac Sim 6.2 |
 | Models | Ora BF16, SmolVLM2, DINOv3, the built-in demos |
-| CI | Fake-robot tests on Linux x86 |
+| CI | Fake-robot tests on Linux x86, configured in `.github/workflows/ci.yml` |
 
 Known gaps:
 
