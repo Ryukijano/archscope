@@ -11,12 +11,12 @@ import argparse
 import json
 from pathlib import Path
 
+import abc_sim
 import mujoco
 import numpy as np
+from conventions import ASSETS
 from PIL import Image
 
-import abc_sim
-from conventions import ASSETS
 TASK = "put_plastic_bottles_in_bin"
 CAMERAS = ("top", "left", "right")
 
@@ -77,7 +77,9 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     info = export(args.seed, args.out)
-    print(f"seed {info['seed']}: {info['scene_xml']}, {len(info['free_bodies'])} free bodies, prompt {info['prompt']!r}")
+    print(
+        f"seed {info['seed']}: {info['scene_xml']}, {len(info['free_bodies'])} free bodies, prompt {info['prompt']!r}"
+    )
 
 
 if __name__ == "__main__":

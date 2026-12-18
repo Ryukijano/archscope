@@ -11,8 +11,6 @@ import hashlib
 import re
 from collections import Counter
 
-
-
 # (kind, pattern on the class name, then on the attribute name); first match wins
 KIND_RULES = [
     ("position", r"rotary|rope|pos_?embed|position"),
@@ -34,7 +32,7 @@ GENERIC_CLASSES = {"Linear", "Sequential", "ModuleList", "ModuleDict", "Identity
 
 
 def kind_of(cls: str, name: str) -> str:
-    """A descriptive class name decides; for generic building blocks (``Linear``...) the attribute name decides first."""
+    """A descriptive class name decides; for generic blocks (``Linear``...) the attribute name goes first."""
     order = (name, cls) if cls in GENERIC_CLASSES else (cls, name)
     for text in order:
         for kind, pattern in KIND_RULES:
@@ -60,10 +58,15 @@ def build_tree(model) -> dict:
             for n, p in module.named_parameters(recurse=False)
         ]
         nodes[path] = {
-            "path": path, "name": name, "cls": cls, "label": short_class(cls), "kind": kind_of(cls, name),
+            "path": path,
+            "name": name,
+            "cls": cls,
+            "label": short_class(cls),
+            "kind": kind_of(cls, name),
             "parent": path.rsplit(".", 1)[0] if "." in path else ("" if path else None),
             "children": [f"{path}.{c}" if path else c for c, _ in module.named_children()],
-            "params_own": sum(t["params"] for t in own), "tensors": own,
+            "params_own": sum(t["params"] for t in own),
+            "tensors": own,
         }
     for path in sorted(nodes, key=lambda p: -p.count(".") if p else 1):  # leaves first, root last
         node = nodes[path]
@@ -121,11 +124,18 @@ def find_repeats(nodes: dict) -> list[dict]:
         period, breaks = found
         labels = [_member_label(nodes, k, kids) for k in kids]
         pattern = _compress(labels[:period])
-        groups.append({
-            "container": path, "members": kids, "member_labels": labels, "period": period, "repeats": len(kids) // period,
-            "formula": f"{len(kids) // period} × [{pattern}]" if period > 1 else f"{len(kids)} × [{labels[0]}]",
-            "clean": not breaks, "breaks": breaks,
-        })
+        groups.append(
+            {
+                "container": path,
+                "members": kids,
+                "member_labels": labels,
+                "period": period,
+                "repeats": len(kids) // period,
+                "formula": f"{len(kids) // period} × [{pattern}]" if period > 1 else f"{len(kids)} × [{labels[0]}]",
+                "clean": not breaks,
+                "breaks": breaks,
+            }
+        )
     return groups
 
 

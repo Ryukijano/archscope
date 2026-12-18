@@ -60,7 +60,14 @@ def summarize(tree: dict, depth: int = 3) -> str:
                 if level + 1 < depth:
                     for m in first:
                         sub = nodes[m]
-                        rows.append((f"{indent}  {sub['name']} (one of {g['repeats'] or '?'})", sub["label"], sub["kind"], _fmt(sub["params"])))
+                        rows.append(
+                            (
+                                f"{indent}  {sub['name']} (one of {g['repeats'] or '?'})",
+                                sub["label"],
+                                sub["kind"],
+                                _fmt(sub["params"]),
+                            )
+                        )
                         if level + 2 < depth:
                             walk(m, level + 2)
             else:
@@ -70,7 +77,9 @@ def summarize(tree: dict, depth: int = 3) -> str:
 
     walk("", 0)
     widths = [max(len(r[i]) for r in rows) for i in range(4)]
-    line = lambda r: "  ".join(c.ljust(w) if i < 3 else c.rjust(w) for i, (c, w) in enumerate(zip(r, widths)))  # noqa: E731
+    line = lambda r: "  ".join(
+        c.ljust(w) if i < 3 else c.rjust(w) for i, (c, w) in enumerate(zip(r, widths, strict=True))
+    )
     out = [line(rows[0]), "-" * (sum(widths) + 6), *map(line, rows[1:]), "-" * (sum(widths) + 6)]
     out.append(f"total {tree['params']:,} parameters in {tree['modules']} modules")
     return "\n".join(out)

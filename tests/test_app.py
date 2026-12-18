@@ -1,101 +1,173 @@
-"""The whole app on the fake station: two policies with different action spaces, the RPC path, the HTTP API."""
+"""The app on the fake station: policies with different action spaces, the remote path, and the HTTP API."""
 
 import json
+import os
+import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
 import numpy as np
 
+from archscope import rpc
 from archscope.robot.fake import FakeStation, PlanarArms
 from archscope.robot.interfaces import check_compatible
 from archscope.robot.loop import Driver
-from archscope.robot.policy_host import LocalPolicy, PolicyHost, RemotePolicy
-from archscope.robot.station import SharedStation
-from archscope.rpc import load_object, serve_threaded
-from archscope.web import server
+from archscope.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
+from archscope.robot.types import Camera, PolicySpec, Turn
+from archscope.web.app import App, ConnectedPolicy, ConnectedRobot
+from archscope.web.server import make_handler
+
+
+def host(name: str) -> PolicyHost:
+    return PolicyHost(rpc.load_object(f"archscope.policies.demo:{name}")())
+
+
+def drive(policy: PolicyHost, steps: int):
+    station = FakeStation()
+    embodiment = PlanarArms(station.info())
+    driver = Driver(station, policy, embodiment, "push the red block")
+    return [driver.step() for _ in range(steps)]
 
 
 class LoopTest(unittest.TestCase):
-    def run_policy(self, spec: str, steps: int = 3):
-        station = SharedStation(local=FakeStation())
-        policy = LocalPolicy(spec)
-        emb = PlanarArms(station.info)
-        self.assertEqual(check_compatible(policy.info(), emb, station.info["cameras"]), [])
-        driver = Driver(station, policy, emb, "push the red block")
-        return [driver.step() for _ in range(steps)]
+    def test_wave_speaks_then_moves(self):
+        steps = drive(host("Wave"), 3)
+        self.assertEqual([s.turn.kind for s in steps], ["text", "action", "action"])
+        self.assertGreater(np.abs(steps[2].observation.joints - steps[1].observation.joints).max(), 0.01)
 
-    def test_wave_text_then_actions(self):
-        out = self.run_policy("archscope.policies.demo:Wave")
-        self.assertEqual([o["turn"] for _, o in out], ["text", "action", "action"])
-        self.assertGreater(np.abs(out[2][1]["joints_after"] - out[1][0]["joints"]).max(), 0.01)
+    def test_torch_policy_records_activations_each_step(self):
+        steps = drive(host("TinyVisuomotor"), 2)
+        self.assertIn("blocks.0", steps[1].turn.activations["rms"])
+        self.assertEqual(steps[1].turn.activations["calls"]["blocks.3"], 1)
 
-    def test_torch_policy_records_activations(self):
-        out = self.run_policy("archscope.policies.demo:TinyVisuomotor", 2)
-        acts = out[0][1]["activations"]
-        self.assertIn("blocks.0", acts["rms"])
-        self.assertEqual(acts["calls"]["blocks.3"], 1)
+    def test_a_mismatched_policy_is_refused_with_every_reason(self):
+        station = FakeStation().info()
+        spec = PolicySpec(
+            name="x",
+            cameras=(Camera("wrist", 10, 10),),
+            state_kind="eef",
+            state_dim=3,
+            action_kind="eef",
+            action_dim=3,
+            chunk_steps=1,
+        )
+        self.assertEqual(len(check_compatible(spec, PlanarArms(station), station)), 3)
 
-    def test_incompatible_policy_is_refused(self):
-        emb = PlanarArms(FakeStation().info)
-        bad = {"inputs": {"cameras": [{"key": "wrist"}], "state": {"kind": "eef"}}, "action": {"kind": "eef"}}
-        self.assertEqual(len(check_compatible(bad, emb, FakeStation().info["cameras"])), 3)
-
-    def test_jog_moves_the_tip(self):
-        st, emb = FakeStation(), PlanarArms(FakeStation().info)
-        before = emb.arms(st.joints)["left"]["pos"]
-        st.call("play", knots=emb.jog(st.joints, "left", [0.03, 0, 0], None).tolist())
-        after = emb.arms(st.joints)["left"]["pos"]
+    def test_jog_moves_the_gripper_by_the_requested_distance(self):
+        station = FakeStation()
+        arms = PlanarArms(station.info())
+        before = arms.poses(station.state().joints)["left"].pos
+        station.play(arms.jog(station.state().joints, "left", np.array([0.03, 0, 0]), None))
+        after = arms.poses(station.state().joints)["left"].pos
         self.assertAlmostEqual(after[0] - before[0], 0.03, delta=0.004)
 
+    def test_a_chunk_of_the_wrong_width_is_rejected(self):
+        class Wide(rpc.load_object("archscope.policies.demo:Wave")):
+            def act(self, images, state, prompt):
+                return Turn(kind="action", chunk=np.zeros((10, 9)))
 
-class RpcTest(unittest.TestCase):
-    def test_remote_policy_matches_local(self):
-        host = PolicyHost(load_object("archscope.policies.demo:TinyVisuomotor")(), warmup=True)
-        port = 18797
-        threading.Thread(target=serve_threaded, args=(port, host.handle, lambda m: None), daemon=True).start()
-        time.sleep(0.3)
-        remote = RemotePolicy(port)
-        self.assertEqual(remote.info()["name"], "TinyVisuomotor")
+        with self.assertRaisesRegex(ValueError, "9 wide"):
+            drive(PolicyHost(Wide()), 1)
+
+
+class RemotePolicyTest(unittest.TestCase):
+    def test_remote_and_local_turns_match(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.environ[rpc.KEY_ENV] = os.path.join(tmp.name, "key")
+        local = host("TinyVisuomotor")
+        ready, port = threading.Event(), []
+        threading.Thread(
+            target=rpc.serve_threaded,
+            args=(local, POLICY_METHODS, 0),
+            kwargs={"log": lambda m: None, "ready": lambda p: (port.append(p), ready.set())},
+            daemon=True,
+        ).start()
+        ready.wait(5)
+        remote = RemotePolicy(port[0])
+        self.assertEqual(remote.info(), local.info())
         self.assertIn("blocks", remote.graph()["nodes"])
-        img = {"top": np.zeros((240, 320, 3), np.uint8)}
-        a = remote.act(img, np.zeros(8), "x")["chunk"]
-        b = host.act(img, np.zeros(8), "x")["chunk"]
-        np.testing.assert_allclose(a, b, atol=1e-6)
+        image = {"top": np.zeros((240, 320, 3), np.uint8)}
+        np.testing.assert_allclose(
+            remote.act(image, np.zeros(8), "x").chunk, local.act(image, np.zeros(8), "x").chunk, atol=1e-6
+        )
+        remote.proxy.close()
 
 
 class HttpTest(unittest.TestCase):
-    def test_episode_through_the_api(self):
-        server.APP = server.App(SharedStation(local=FakeStation()), LocalPolicy("archscope.policies.demo:TinyVisuomotor"), runs="/tmp/archscope-test-runs")
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        station, policy = FakeStation(), host("TinyVisuomotor")
+        self.app = App(
+            ConnectedRobot(station, PlanarArms(station.info())),
+            ConnectedPolicy(policy, policy.info()),
+            policy.graph(),
+            runs=self.tmp.name,
+        )
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.shutdown)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
-        def get(path):
-            return json.loads(urllib.request.urlopen(base + path).read())
+    def request(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        try:
+            with urllib.request.urlopen(
+                urllib.request.Request(self.base + path, data, method="POST" if data else "GET")
+            ) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
 
-        def post(path, body):
-            req = urllib.request.Request(base + path, json.dumps(body).encode(), method="POST")
-            return json.loads(urllib.request.urlopen(req).read())
+    def json(self, path, body=None):
+        status, raw = self.request(path, body)
+        return status, json.loads(raw)
 
-        cfg = get("/api/config")
-        self.assertEqual(cfg["problems"], [])
-        self.assertTrue(cfg["station"]["can_jog"])
-        self.assertTrue(get("/api/graph")["groups"])
-        post("/api/run", {"prompt": "push", "chunks": 3})
-        for _ in range(100):
-            st = get("/api/state")
-            if st["status"] in ("done", "error"):
-                break
+    def wait_for_episode(self):
+        for _ in range(200):
+            _, state = self.json("/api/state")
+            if state["status"] in ("done", "error", "stopped"):
+                return state
             time.sleep(0.05)
-        self.assertEqual(st["status"], "done", st.get("error"))
-        self.assertEqual(len(st["steps"]), 3)
-        self.assertTrue(get(f"/api/activations?seq=1")["rms"])
-        self.assertEqual(urllib.request.urlopen(base + st["steps"][0]["frames"]["top"]).status, 200)
-        self.assertGreater(len(urllib.request.urlopen(base + "/api/view.jpg").read()), 1000)
-        httpd.shutdown()
+        self.fail("episode did not finish")
+
+    def test_an_episode_runs_through_the_api(self):
+        self.assertEqual(self.json("/api/run", {"prompt": "push", "chunks": 3})[0], 200)
+        state = self.wait_for_episode()
+        self.assertEqual(state["status"], "done", state["error"])
+        self.assertEqual([s["seq"] for s in state["steps"]], [0, 1, 2])
+        self.assertEqual(self.request(state["steps"][0]["frames"]["top"])[0], 200)
+        self.assertTrue(self.json("/api/activations?seq=1")[1]["rms"])
+
+    def test_the_page_and_its_modules_are_served(self):
+        for path in ("/", "/style.css", "/js/main.js", "/js/architecture.js"):
+            self.assertEqual(self.request(path)[0], 200, path)
+        self.assertEqual(self.request("/../pyproject.toml")[0], 404)
+
+    def test_status_codes_say_whose_fault_it_is(self):
+        self.assertEqual(self.json("/api/run", {"prompt": " "})[0], 409)
+        self.assertEqual(self.json("/api/jog", {"arm": "middle", "delta": [0.01, 0, 0]})[0], 400)
+        self.assertEqual(self.json("/api/activations?seq=99")[0], 404)
+        self.assertEqual(self.json("/api/nothing", {})[0], 404)
+
+    def test_manual_control_is_refused_while_the_policy_drives(self):
+        self.json("/api/run", {"prompt": "push", "chunks": 200})
+        status, body = self.json("/api/jog", {"arm": "left", "delta": [0.01, 0, 0]})
+        self.assertEqual(status, 409, body)
+        self.json("/api/stop", {})
+        self.assertEqual(self.wait_for_episode()["status"], "stopped")
+
+    def test_a_failing_station_is_a_503(self):
+        def broken(*args, **kwargs):
+            raise rpc.RemoteError("station.state: RuntimeError: physics view lost")
+
+        self.app.robot.station.state = broken
+        self.assertEqual(self.json("/api/robot")[0], 503)
 
 
 if __name__ == "__main__":

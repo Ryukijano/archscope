@@ -1,0 +1,135 @@
+import os
+import socket
+import tempfile
+import threading
+import unittest
+from dataclasses import dataclass
+
+import numpy as np
+
+from archscope import rpc
+
+
+@dataclass
+class Reading:
+    name: str
+    values: np.ndarray
+
+
+class Echo:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def echo(self, **kwargs):
+        self.calls += 1
+        return kwargs
+
+    def reading(self) -> Reading:
+        return Reading("probe", np.arange(6, dtype=np.float32).reshape(2, 3))
+
+    def fail(self) -> None:
+        raise KeyError("missing")
+
+    def secret(self) -> str:
+        return "not exposed"
+
+
+def start(target, methods=("echo", "reading", "fail")) -> int:
+    ready = threading.Event()
+    port: list[int] = []
+    threading.Thread(
+        target=rpc.serve_threaded,
+        args=(target, methods, 0),
+        kwargs={"log": lambda m: None, "ready": lambda p: (port.append(p), ready.set())},
+        daemon=True,
+    ).start()
+    ready.wait(5)
+    return port[0]
+
+
+class RpcTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        os.environ[rpc.KEY_ENV] = os.path.join(cls.tmp.name, "key")
+        cls.port = start(Echo())
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def test_arrays_bytes_and_nesting_round_trip(self):
+        image = np.random.default_rng(0).integers(0, 255, (45, 60, 3), dtype=np.uint8)
+        out = rpc.Proxy(self.port, "echo").call("echo", image=image, raw=b"\x00\x01", nested={"x": [1.5, image[:2]]})
+        np.testing.assert_array_equal(out["image"], image)
+        self.assertEqual(out["raw"], b"\x00\x01")
+        np.testing.assert_array_equal(out["nested"]["x"][1], image[:2])
+        self.assertTrue(out["image"].flags.writeable)
+
+    def test_dataclasses_travel_as_field_dicts(self):
+        out = rpc.Proxy(self.port, "echo").call("reading")
+        self.assertEqual(out["name"], "probe")
+        self.assertEqual(out["values"].shape, (2, 3))
+
+    def test_remote_exception_names_its_type(self):
+        with self.assertRaisesRegex(rpc.RemoteError, "KeyError"):
+            rpc.Proxy(self.port, "echo").call("fail")
+
+    def test_only_listed_methods_are_callable(self):
+        with self.assertRaisesRegex(rpc.RemoteError, "unknown method 'secret'"):
+            rpc.Proxy(self.port, "echo").call("secret")
+
+    def test_wrong_token_is_refused(self):
+        with socket.create_connection(("127.0.0.1", self.port)) as sock:
+            rpc.send(sock, {"token": "00" * 32})
+            rpc.send(sock, {"method": "echo", "kwargs": {}})
+            with self.assertRaises((ConnectionError, OSError)):
+                rpc.receive(sock)
+
+    def test_clients_are_independent(self):
+        a, b = rpc.Proxy(self.port, "a"), rpc.Proxy(self.port, "b")
+        self.assertEqual(a.call("echo", n=1), {"n": 1})
+        self.assertEqual(b.call("echo", n=2), {"n": 2})
+        a.close()
+        self.assertEqual(a.call("echo", n=3), {"n": 3})  # reconnects
+        a.close()
+        b.close()
+
+
+class PolledServerTest(unittest.TestCase):
+    def test_idle_runs_and_two_clients_are_served(self):
+        tmp = tempfile.TemporaryDirectory()
+        os.environ[rpc.KEY_ENV] = os.path.join(tmp.name, "key")
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        idles = []
+        threading.Thread(
+            target=rpc.serve_polled,
+            args=(Echo(), ("echo",), port, lambda: idles.append(1)),
+            kwargs={"log": lambda m: None},
+            daemon=True,
+        ).start()
+        for _ in range(100):
+            try:
+                a = rpc.Proxy(port, "a")
+                a.call("echo")
+                break
+            except OSError:
+                threading.Event().wait(0.02)
+        b = rpc.Proxy(port, "b")
+        self.assertEqual(b.call("echo", k="v"), {"k": "v"})
+        self.assertEqual(a.call("echo", k="w"), {"k": "w"})
+        for _ in range(50):
+            if idles:
+                break
+            threading.Event().wait(0.02)
+        self.assertTrue(idles)
+        a.close()
+        b.close()
+        tmp.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main()

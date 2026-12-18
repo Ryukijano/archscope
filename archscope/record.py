@@ -61,6 +61,7 @@ class Recorder:
             rms = out.detach().float().pow(2).mean().sqrt()
             prev = self._peak.get(path)
             self._peak[path] = rms if prev is None else torch.maximum(prev, rms)
+
         return hook
 
     def start(self) -> None:
@@ -71,4 +72,4 @@ class Recorder:
         self.active = False
         names = list(self._peak)
         values = torch.stack([self._peak[n].reshape(()) for n in names]).cpu().tolist() if names else []
-        return {"rms": {n: round(float(v), 5) for n, v in zip(names, values)}, "calls": dict(self._calls)}
+        return {"rms": {n: round(float(v), 5) for n, v in zip(names, values, strict=True)}, "calls": dict(self._calls)}

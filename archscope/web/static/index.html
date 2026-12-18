@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archscope</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="title">archscope</h1>
+  <span class="sub" id="subtitle">Connecting…</span>
+  <span id="status">idle</span>
+</header>
+
+<main id="robot-view" hidden>
+  <section>
+    <h2>Task</h2>
+    <textarea id="prompt" placeholder="Describe a task for the robot"></textarea>
+    <div class="row">
+      <label for="chunks" class="hint">chunks</label>
+      <input id="chunks" type="number" min="1" max="500" value="20">
+      <button id="run">Run</button>
+      <button id="stop" class="ghost" disabled>Stop</button>
+    </div>
+    <label class="hint"><input type="checkbox" id="keep-scene"> start from the scene as it is</label>
+    <p class="hint" id="chunk-hint"></p>
+    <ul id="steps"></ul>
+    <div class="about" id="about"></div>
+  </section>
+
+  <section>
+    <h2><span id="scene-title">Scene</span>
+      <span class="hint" id="view-hint">drag to orbit · scroll to zoom · shift-drag to pan · double-click to reset</span>
+      <button class="ghost small" id="stream-toggle" hidden>Interactive stream</button></h2>
+    <div class="viewport" id="viewport">
+      <img id="view-img" alt="the simulated scene">
+      <div class="msg" id="view-msg" hidden></div>
+    </div>
+    <div class="toolbar">
+      <span class="hint">camera</span>
+      <button class="ghost" data-preset="three">¾</button><button class="ghost" data-preset="front">front</button>
+      <button class="ghost" data-preset="top">top</button><button class="ghost" data-preset="left">left</button>
+      <button class="ghost" data-preset="right">right</button><button class="ghost" data-preset="behind">robot's view</button>
+      <span class="sep"></span>
+      <span class="hint">simulation</span>
+      <button class="ghost" data-manual id="sim-reset">reset scene</button>
+      <button class="ghost" data-manual id="sim-step">step 0.5 s</button>
+      <label><input type="checkbox" data-manual id="sim-free"> run physics freely</label>
+      <span class="hint" id="sim-time"></span>
+    </div>
+    <div class="controls">
+      <div class="ctl" id="drive-card" hidden>
+        <h3>Drive the robot <span class="seg" id="arm-seg"></span></h3>
+        <div class="hint">step <span class="seg" id="step-seg"><button data-step="0.01">1 cm</button><button data-step="0.02" class="on">2 cm</button><button data-step="0.05">5 cm</button></span></div>
+        <div class="pad">
+          <span></span><button data-manual data-jog="1,0,0" title="forward (W)">▲</button><span></span><span></span>
+          <button data-manual data-jog="0,0,1" title="up (R)">up</button><button data-manual data-grip="1" title="open gripper (O)">open</button>
+          <button data-manual data-jog="0,1,0" title="left (A)">◀</button><span class="lbl">x · y</span>
+          <button data-manual data-jog="0,-1,0" title="right (D)">▶</button><span></span>
+          <button data-manual data-jog="0,0,-1" title="down (F)">down</button><button data-manual data-grip="0" title="close gripper (C)">close</button>
+          <span></span><button data-manual data-jog="-1,0,0" title="back (S)">▼</button><span></span>
+        </div>
+        <div class="readout" id="readout"></div>
+        <div class="hint">Keys: W A S D move, R F up and down, O C open and close, Tab switches arm. Moves use the same robot adapter as the policy.</div>
+      </div>
+      <div class="ctl" id="objects-card" hidden>
+        <h3>Objects <button class="ghost small" data-manual id="shuffle">shuffle</button></h3>
+        <div class="objs" id="objs"></div>
+        <div class="nudge">
+          <button data-manual data-nudge="1,0,0">+x</button><button data-manual data-nudge="-1,0,0">−x</button>
+          <button data-manual data-nudge="0,1,0">+y</button><button data-manual data-nudge="0,-1,0">−y</button>
+          <button data-manual data-nudge="0,0,1">lift 10 cm</button>
+        </div>
+        <div class="hint">Select an object, then move it 3 cm. Physics settles it on the next step.</div>
+      </div>
+    </div>
+    <h2 class="cams-title"><span id="seen-title">What the policy saw</span> <span id="seen-step" class="hint"></span></h2>
+    <div class="cams" id="cams"></div>
+  </section>
+
+  <section id="detail"><h2>Step</h2><p class="empty">Run a task, then select a step.</p></section>
+</main>
+
+<section class="arch" id="arch" hidden>
+  <h2>Architecture <span class="hint" id="arch-sub"></span></h2>
+  <div class="arch-grid">
+    <div>
+      <div id="spine"></div>
+      <div class="kinds" id="kinds"></div>
+      <p class="hint" id="heat-hint">Run a task to see how strongly each part of the network responds at each step.</p>
+    </div>
+    <div id="inspector"><span class="hint">Select a stage or a layer to look inside it.</span></div>
+  </div>
+</section>
+</body>
+</html>

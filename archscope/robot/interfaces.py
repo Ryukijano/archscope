@@ -1,52 +1,38 @@
-"""The two things you write to bring a new model or a new robot: a ``Policy`` and an ``Embodiment``.
+"""The three things that plug into archscope: a policy, a robot adapter (embodiment) and a station (simulator).
 
-A **policy** turns an observation (camera frames, a state vector, a prompt)
-into a turn: an action chunk, some text, or "done". It declares what it
-needs in ``describe()``: camera keys and sizes, the state it expects, the
-action it emits. If it is a torch model, ``module()`` hands it to archscope,
-which then shows its architecture and per-step activations with no extra code.
+A **policy** turns camera frames, a state vector and a prompt into a ``Turn``.
+If it is a torch model, ``module()`` hands it to archscope, which then shows its
+architecture and per-step activations.
 
-An **embodiment** is the robot side of the bridge: how joint positions become
-the state the policy reads, and how the policy's action becomes joint targets
-the simulator plays. Inverse kinematics, gripper scaling and pose
+An **embodiment** converts between the simulator's joint positions and the
+policy's state and actions: inverse kinematics, gripper scaling and pose
 conventions live here.
 
-Kinds are free-form strings that must match between the two
-(e.g. ``joint_pos`` or ``eef_rot6d_bimanual``); the app refuses to start an
-episode when they do not.
+A **station** simulates and renders. Physics should advance only inside
+``play`` and ``step`` (or while free-run is on), so a slow policy pauses the
+world instead of letting it drift.
+
+Kinds are free-form strings that must match between policy and embodiment;
+``check_compatible`` refuses a pairing that does not.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 
+from archscope.robot.types import ArmPose, Body, Observation, PolicySpec, RobotState, StationInfo, Turn
+
 
 class Policy:
-    """Subclass and implement ``describe``, ``reset`` and ``act``; ``module`` is optional."""
-
-    def describe(self) -> dict:
-        """What the policy is and what it needs. Required keys:
-
-        ``name``; ``inputs.cameras``: list of ``{"key", "height", "width"}``;
-        ``inputs.state``: ``{"kind", "dim"}``; ``action``: ``{"kind", "dim", "chunk_steps"}``.
-        Optional: ``runtime``, ``backbone``, ``parameters``, ``action.meaning``,
-        ``action.paths`` (``[{"name", "x", "y"}]`` columns to draw as a top-down path),
-        ``turns`` (a sentence for each of ``action``/``text``/``done``).
-        """
+    def describe(self) -> PolicySpec:
         raise NotImplementedError
 
     def reset(self) -> None:
-        """A new episode starts; forget any history."""
+        """A new episode starts: forget any history."""
 
-    def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> dict:
-        """One turn. Return ``{"turn": "action"|"text"|"done", "chunk": (steps, dim) array or None}`` plus any of:
-
-        ``text`` (what the model wrote), ``tokens`` (list of str, e.g. action token ids),
-        ``boxes`` (``[{"camera", "label", "box": [x0, y0, x1, y1] in 0..1}]``),
-        ``input`` (dict of counts to show, e.g. prompt tokens), ``timings`` (ms).
-        """
+    def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> Turn:
         raise NotImplementedError
 
     def module(self) -> Any:
@@ -55,50 +41,113 @@ class Policy:
 
 
 class Embodiment:
-    """Subclass for a robot. ``station_info`` is what the simulator reported about itself."""
+    state_kind: str
+    action_kinds: tuple[str, ...]
+    arms: tuple[str, ...] = ()
+    state_meaning: str = ""
+    can_jog: bool = False
 
-    state_kind: str = "joint_pos"
-    action_kinds: tuple[str, ...] = ("joint_pos",)
-
-    def __init__(self, station_info: dict) -> None:
-        self.info = station_info
-
-    def describe(self) -> dict:
-        """``{"name", "summary", "arms": [{"name"}], "state": "<what the state vector holds>"}`` for the page."""
-        return {"name": self.info.get("robot", {}).get("name", "robot"), "summary": "", "arms": [], "state": self.state_kind}
+    def __init__(self, station: StationInfo) -> None:
+        self.info = station
 
     def state(self, joints: np.ndarray) -> np.ndarray:
         """The policy's state vector for these joint positions."""
         raise NotImplementedError
 
-    def plan(self, chunk: np.ndarray, kind: str, state: np.ndarray, joints: np.ndarray, previous) -> np.ndarray:
-        """Joint targets, one row per control step, for this action chunk."""
+    def plan(
+        self, chunk: np.ndarray, kind: str, state: np.ndarray, joints: np.ndarray, previous: np.ndarray | None
+    ) -> np.ndarray:
+        """Joint targets, one row per control step, for an action chunk."""
         raise NotImplementedError
 
     def hold(self, joints: np.ndarray) -> np.ndarray:
-        """Joint targets that keep the robot where it is for one chunk (used on text and done turns)."""
-        return np.asarray(joints, dtype=np.float64)[None]
+        """Joint targets that keep the robot still for one chunk (used on text and done turns)."""
+        return np.repeat(np.asarray(joints, np.float64)[None], 5, axis=0)
 
-    def arms(self, joints: np.ndarray) -> dict[str, dict]:
-        """``{arm: {"pos": [x, y, z] metres, "gripper": 0..1}}`` for display. Empty if not meaningful."""
+    def poses(self, joints: np.ndarray) -> dict[str, ArmPose]:
+        """Each arm's gripper position (metres) and opening, for display."""
         return {}
 
-    def jog(self, joints: np.ndarray, arm: str, delta, grip) -> np.ndarray | None:
-        """Joint targets that move one arm's gripper by ``delta`` metres and/or set its opening; None if unsupported."""
-        return None
+    def jog(self, joints: np.ndarray, arm: str, delta: np.ndarray, grip: float | None) -> np.ndarray:
+        """Joint targets that move one gripper by ``delta`` metres and/or set its opening. Requires ``can_jog``."""
+        raise NotImplementedError
 
 
-def check_compatible(policy: dict, embodiment: Embodiment, cameras: list[dict]) -> list[str]:
+class Station:
+    def info(self) -> StationInfo:
+        raise NotImplementedError
+
+    def reset(self, full: bool = False) -> RobotState:
+        """Robot to its home pose; ``full`` also restores every object."""
+        raise NotImplementedError
+
+    def observe(self) -> Observation:
+        raise NotImplementedError
+
+    def play(self, knots: np.ndarray) -> RobotState:
+        """Track ``knots`` (one joint vector per control step), advancing physics as it goes."""
+        raise NotImplementedError
+
+    def state(self) -> RobotState:
+        raise NotImplementedError
+
+    def step(self, seconds: float) -> RobotState:
+        """Advance physics with the joint targets held."""
+        raise NotImplementedError
+
+    def set_free_run(self, on: bool) -> None:
+        raise NotImplementedError
+
+    def bodies(self) -> list[Body]:
+        raise NotImplementedError
+
+    def set_body(self, name: str, pos: list[float]) -> None:
+        raise NotImplementedError
+
+    def view(self, quality: int = 80) -> bytes:
+        """A JPEG from a third-person camera, for people (the policy never sees it)."""
+        raise NotImplementedError
+
+    def set_view(self, eye: list[float], target: list[float]) -> None:
+        raise NotImplementedError
+
+
+class PolicyService(Protocol):
+    """A hosted policy as the app uses it, in this process (``PolicyHost``) or another (``RemotePolicy``)."""
+
+    def info(self) -> PolicySpec: ...
+
+    def graph(self) -> dict[str, Any] | None: ...
+
+    def reset(self) -> None: ...
+
+    def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> Turn: ...
+
+
+STATION_METHODS = (
+    "info",
+    "reset",
+    "observe",
+    "play",
+    "state",
+    "step",
+    "set_free_run",
+    "bodies",
+    "set_body",
+    "view",
+    "set_view",
+)
+
+
+def check_compatible(policy: PolicySpec, embodiment: Embodiment, station: StationInfo) -> list[str]:
     """Reasons this policy cannot drive this robot, or an empty list."""
     problems = []
-    have = {c["key"] for c in cameras}
-    for cam in policy.get("inputs", {}).get("cameras", []):
-        if cam["key"] not in have:
-            problems.append(f"policy needs camera {cam['key']!r}; the station has {sorted(have)}")
-    state = policy.get("inputs", {}).get("state", {})
-    if state.get("kind") and state["kind"] != embodiment.state_kind:
-        problems.append(f"policy reads state {state['kind']!r}; the robot provides {embodiment.state_kind!r}")
-    action = policy.get("action", {})
-    if action.get("kind") and action["kind"] not in embodiment.action_kinds:
-        problems.append(f"policy emits {action['kind']!r}; the robot accepts {list(embodiment.action_kinds)}")
+    have = {c.key for c in station.cameras}
+    problems += [
+        f"policy needs camera {c.key!r}; the station has {sorted(have)}" for c in policy.cameras if c.key not in have
+    ]
+    if policy.state_kind != embodiment.state_kind:
+        problems.append(f"policy reads state {policy.state_kind!r}; the robot provides {embodiment.state_kind!r}")
+    if policy.action_kind not in embodiment.action_kinds:
+        problems.append(f"policy emits {policy.action_kind!r}; the robot accepts {list(embodiment.action_kinds)}")
     return problems

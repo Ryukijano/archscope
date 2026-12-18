@@ -1,8 +1,7 @@
-"""The YAM bimanual robot for archscope, using Ora's own kinematics (``omni_yam.kinematics``).
+"""The YAM bimanual robot, using Ora's own kinematics (``omni_yam.kinematics`` from Ora's ``serving/sglang``).
 
-Joint vector (14): ``[left joint1..6, left gripper, right joint1..6, right gripper]``, gripper 0..1.
+Joints (14): left joint1..6, left gripper, right joint1..6, right gripper; grippers 0..1.
 State and action (20): per arm, gripper position (3), Rot6D rotation (6), opening (1).
-Needs Ora's ``serving/sglang`` on the path (``run.sh app`` sets it).
 """
 
 from __future__ import annotations
@@ -10,53 +9,54 @@ from __future__ import annotations
 import numpy as np
 
 from archscope.robot.interfaces import Embodiment
+from archscope.robot.types import ArmPose, StationInfo
 
 IDENTITY_ROT6D = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
-ARMS = {"left": 0, "right": 10}  # offset of each arm in the 20-D state
+ARM_OFFSETS = {"left": 0, "right": 10}
 STATE_KIND = "yam_bimanual_eef_rot6d_20"
+JOG_STEPS = 5
 
 
 class YamBimanual(Embodiment):
     state_kind = STATE_KIND
     action_kinds = (f"{STATE_KIND}_chunk_relative",)
+    arms = tuple(ARM_OFFSETS)
+    state_meaning = "per arm: gripper position (3), rotation (6), opening (1)"
+    can_jog = True
 
-    def __init__(self, station_info: dict) -> None:
-        super().__init__(station_info)
+    def __init__(self, station: StationInfo) -> None:
+        super().__init__(station)
         from omni_yam.kinematics import YamKinematics
 
-        self.kin = YamKinematics(control_dt=station_info["control_dt"])
-
-    def describe(self) -> dict:
-        robot = self.info.get("robot", {})
-        return {"name": robot.get("name", "YAM"), "summary": robot.get("summary", ""),
-                "arms": [{"name": a} for a in ARMS], "state": "per arm: gripper position (3), rotation (6), opening (1)"}
+        self.kinematics = YamKinematics(control_dt=station.control_dt)
 
     def state(self, joints):
-        return np.asarray(self.kin.encoder.encode(np.asarray(joints, np.float64)), np.float32)
+        return np.asarray(self.kinematics.encoder.encode(np.asarray(joints, np.float64)), np.float32)
 
     def plan(self, chunk, kind, state, joints, previous):
-        knots, _stationary = self.kin.plan(np.asarray(chunk, np.float64), np.asarray(state, np.float64),
-                                           np.asarray(joints, np.float64), previous)
+        knots, _ = self.kinematics.plan(
+            np.asarray(chunk, np.float64), np.asarray(state, np.float64), np.asarray(joints, np.float64), previous
+        )
         return np.asarray(knots, np.float64)
 
-    def hold(self, joints):
-        return np.asarray(joints, np.float64)[None].repeat(5, 0)
-
-    def arms(self, joints):
-        s = self.state(joints)
-        return {a: {"pos": s[o:o + 3].round(4).tolist(), "gripper": round(float(s[o + 9]), 3)} for a, o in ARMS.items()}
+    def poses(self, joints):
+        state = self.state(joints)
+        return {
+            arm: ArmPose(pos=tuple(state[o : o + 3].round(4).tolist()), gripper=round(float(state[o + 9]), 3))
+            for arm, o in ARM_OFFSETS.items()
+        }
 
     def jog(self, joints, arm, delta, grip):
-        if arm not in ARMS:
-            raise RuntimeError(f"unknown arm {arm!r}")
+        if arm not in ARM_OFFSETS:
+            raise ValueError(f"unknown arm {arm!r}")
         joints = np.asarray(joints, np.float64)
         state = np.asarray(self.state(joints), np.float64)
-        chunk = np.zeros((5, 20))
-        for o in ARMS.values():  # chunk values are relative to the current pose, grippers absolute
-            chunk[:, o + 3:o + 9] = IDENTITY_ROT6D
+        chunk = np.zeros((JOG_STEPS, 20))
+        for o in ARM_OFFSETS.values():  # positions and rotations are relative to the current pose, grippers absolute
+            chunk[:, o + 3 : o + 9] = IDENTITY_ROT6D
             chunk[:, o + 9] = state[o + 9]
-        o = ARMS[arm]
-        chunk[:, o:o + 3] = np.linspace(np.asarray(delta, float) / 5, np.asarray(delta, float), 5)
+        o = ARM_OFFSETS[arm]
+        chunk[:, o : o + 3] = np.linspace(1 / JOG_STEPS, 1.0, JOG_STEPS)[:, None] * np.asarray(delta, np.float64)
         if grip is not None:
             chunk[:, o + 9] = float(np.clip(grip, 0.0, 1.0))
         return self.plan(chunk, self.action_kinds[0], state, joints, None)

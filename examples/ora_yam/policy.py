@@ -28,14 +28,14 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
-
 from ora.data.norm_stats import NormStatsRegistry
 from ora.data.types import BaseObservation
 from ora.inference.checkpoint import native_config
 from ora.utils.class_path import resolve_class
+from PIL import Image
 
 from archscope.robot.interfaces import Policy
+from archscope.robot.types import Box, Camera, Path2D, PolicySpec, Turn
 
 
 def checkpoint() -> Path:
@@ -59,7 +59,7 @@ HISTORY_TURNS = 4  # prior (observation, reply) pairs kept in context; each obse
 def load_cfg(ckpt: Path):
     """The checkpoint's native Qwen3.5 action config, as Ora's TensorRT server loads it."""
     hf_config = json.loads((ckpt / "config.json").read_text())
-    metadata, filename = native_config(hf_config)
+    metadata, _ = native_config(hf_config)
     raw = json.loads((ckpt / metadata["path"]).read_text())
     cfg_cls = resolve_class(raw["class_path"])
     raw = cfg_cls.resolve_checkpoint_artifacts(ckpt, copy.deepcopy(raw))
@@ -67,14 +67,6 @@ def load_cfg(ckpt: Path):
     if "pretrained_backbone" in cfg_cls.model_fields:
         raw["pretrained_backbone"] = None
     return cfg_cls.model_validate(raw)
-
-
-class _CpuAnchor(torch.nn.Module):
-    """Stands in for the model when only building inputs (the adapter reads ``.device`` from parameters)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.anchor = torch.nn.Parameter(torch.empty(()), requires_grad=False)
 
 
 class TurnProtocol:
@@ -86,12 +78,16 @@ class TurnProtocol:
         self.im_end = tok.encode("<|im_end|>", add_special_tokens=False)[0]
         vocab = tok.get_vocab()
         self.task_done = vocab.get("<|robot_task_done|>")
-        schedule = adapter._action_tokenizer.generation_schedule(adapter._base_tokenizer_len, self.im_end, adapter.cfg.max_action_steps)
+        schedule = adapter._action_tokenizer.generation_schedule(
+            adapter._base_tokenizer_len, self.im_end, adapter.cfg.max_action_steps
+        )
         if schedule.cyclic or schedule.emits_stop:
             raise ValueError("expected Ora's fixed five-slot action schedule")
         self.slots = [torch.tensor(s) for s in schedule.allowed_ids_per_slot]
         self.slot0 = set(schedule.allowed_ids_per_slot[0])
-        first = [self.think, *schedule.allowed_ids_per_slot[0]] + ([self.task_done] if self.task_done is not None else [])
+        first = [self.think, *schedule.allowed_ids_per_slot[0]] + (
+            [self.task_done] if self.task_done is not None else []
+        )
         self.first = torch.tensor(first)
 
     def route(self, first_token: int) -> str:
@@ -146,61 +142,59 @@ class _Stop:
 
 
 class OraPolicy(Policy):
-    def __init__(self, ckpt: Path | None = None, *, device: str = "cuda", load_model: bool = True) -> None:
-        ckpt = Path(ckpt) if ckpt else checkpoint()
-        self.ckpt = ckpt
-        self.cfg = load_cfg(ckpt)
-        self.adapter = self.cfg.adapter_cls(self.cfg)
-        self.norm = NormStatsRegistry.from_json(str(ckpt / "norm_stats.json")).get(EMBODIMENT)
-        self.protocol = TurnProtocol(self.adapter)
-        self.model = None
-        if load_model:
-            from transformers import Qwen3_5ForConditionalGeneration
+    def __init__(self, ckpt: Path | None = None, device: str = "cuda") -> None:
+        from transformers import Qwen3_5ForConditionalGeneration
 
-            self.model = Qwen3_5ForConditionalGeneration.from_pretrained(
-                ckpt, dtype=torch.bfloat16, local_files_only=True, low_cpu_mem_usage=True
-            ).eval().to(device)
-        self.anchor = self.model if self.model is not None else _CpuAnchor()
-        self.history: list = []  # alternating user / assistant Messages for this episode
+        self.ckpt = Path(ckpt) if ckpt else checkpoint()
+        self.cfg = load_cfg(self.ckpt)
+        self.adapter = self.cfg.adapter_cls(self.cfg)
+        self.norm = NormStatsRegistry.from_json(str(self.ckpt / "norm_stats.json")).get(EMBODIMENT)
+        self.protocol = TurnProtocol(self.adapter)
+        self.model = (
+            Qwen3_5ForConditionalGeneration.from_pretrained(
+                self.ckpt, dtype=torch.bfloat16, local_files_only=True, low_cpu_mem_usage=True
+            )
+            .eval()
+            .to(device)
+        )
+        self.history: list = []  # alternating user and assistant messages of this episode
 
     def module(self):
         return self.model
 
-    def describe(self) -> dict:
-        """What this policy is, read from its own checkpoint, for any client to display."""
-        hf = json.loads((self.ckpt / "config.json").read_text())
+    def describe(self) -> PolicySpec:
+        """Read from the checkpoint itself."""
+        config = json.loads((self.ckpt / "config.json").read_text())
         n_tokens = len(self.protocol.slots)
         horizon = int(getattr(self.cfg, "action_horizon", n_tokens) or n_tokens)
-        return {
-            "name": POLICY_NAME,
-            "checkpoint": self.ckpt.name,
-            "backbone": hf.get("architectures", ["?"])[0],
-            "parameters": int(sum(p.numel() for p in self.model.parameters())) if self.model is not None else None,
-            "runtime": "PyTorch BF16 via Hugging Face generate (greedy)",
-            "inputs": {"cameras": [{"key": k, "height": CAMERA_HW[0], "width": CAMERA_HW[1]} for k in CAMERA_KEYS],
-                       "state": {"kind": STATE_KIND, "dim": 20}, "history_turns": HISTORY_TURNS},
-            "action": {
-                "kind": f"{STATE_KIND}_chunk_relative",
-                "paths": [{"name": "left gripper", "x": 0, "y": 1}, {"name": "right gripper", "x": 10, "y": 11}],
-                "tokens_per_chunk": n_tokens,
-                "chunk_steps": horizon,
-                "dim": 20,
-                "vocabulary": int(self.adapter._action_tokenizer.vocab_size),
-                "meaning": "per arm: position change (3), rotation change (6), gripper (1), relative to the pose when the chunk was chosen",
-            },
-            "turns": {
+        return PolicySpec(
+            name=POLICY_NAME,
+            cameras=tuple(Camera(key=k, height=CAMERA_HW[0], width=CAMERA_HW[1]) for k in CAMERA_KEYS),
+            state_kind=STATE_KIND,
+            state_dim=20,
+            action_kind=f"{STATE_KIND}_chunk_relative",
+            action_dim=20,
+            chunk_steps=horizon,
+            runtime="PyTorch BF16, Hugging Face generate (greedy)",
+            backbone=config.get("architectures", ["?"])[0],
+            action_meaning=(
+                "per arm: position change (3), rotation change (6) and gripper (1), "
+                "relative to the pose when the chunk was chosen"
+            ),
+            paths=(Path2D("left gripper", 0, 1), Path2D("right gripper", 10, 11)),
+            turns={
                 "action": f"{n_tokens} action tokens, decoded into a {horizon}-step chunk",
                 "text": "writes its reasoning before acting",
                 "done": "signals the task is finished",
             },
-        }
+        )
 
     def reset(self) -> None:
         """Start a new episode: the next observation carries the task prompt again."""
         self.history = []
 
     def user_turn(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str | None):
-        """Ora's training-format user turn: ``<cam>: <image>`` per camera, the state, then the task (first turn only)."""
+        """Ora's training-format user turn: ``<cam>: <image>`` per camera, the state, then the task (first turn)."""
         from ora.data.types import ImageContent, Message, RobotStateContent, TextContent
 
         content = []
@@ -210,7 +204,11 @@ class OraPolicy(Policy):
                 image = image.resize((CAMERA_HW[1], CAMERA_HW[0]), Image.BILINEAR)
             content.append(TextContent(type="text", text=f"{key}: "))
             content.append(ImageContent(type="image", image=image, key=key))
-        content.append(RobotStateContent(type="robot_state", state=torch.tensor(np.asarray(state, np.float32)), stats=self.norm.state))
+        content.append(
+            RobotStateContent(
+                type="robot_state", state=torch.tensor(np.asarray(state, np.float32)), stats=self.norm.state
+            )
+        )
         if prompt:
             content.append(TextContent(type="text", text=prompt))
         return Message(role="user", content=content)
@@ -227,29 +225,29 @@ class OraPolicy(Policy):
             keep = [{**keep[0], "content": [*keep[0]["content"], TextContent(type="text", text=prompt)]}, *keep[1:]]
         obs = BaseObservation(kind="vla", messages=[*keep, user], embodiment_id=EMBODIMENT)
         obs.metadata["enable_thinking"] = True
-        model_input, prompt_len = self.adapter._prepare_decode_inputs(obs, self.anchor, enable_thinking=True, is_action_generation=True)
+        model_input, prompt_len = self.adapter._prepare_decode_inputs(
+            obs, self.model, enable_thinking=True, is_action_generation=True
+        )
         return model_input, prompt_len, user
 
-    def describe_input(self, model_input: dict) -> dict:
-        """Counts for the token ribbon: how much of the input is each camera, the state, and the text."""
+    @staticmethod
+    def input_counts(model_input: dict) -> dict[str, int]:
         ids = model_input["input_ids"][0]
-        mm = model_input["mm_token_type_ids"][0]
+        modality = model_input["mm_token_type_ids"][0]
         return {
             "prompt_tokens": int(ids.numel()),
-            "image_tokens": int((mm != 0).sum()),
-            "text_tokens": int((mm == 0).sum()),
-            "image_grid_thw": model_input["image_grid_thw"].tolist() if model_input.get("image_grid_thw") is not None else None,
+            "image_tokens": int((modality != 0).sum()),
+            "text_tokens": int((modality == 0).sum()),
         }
 
     @torch.inference_mode()
-    def act(self, images, state, prompt) -> dict:
-        if self.model is None:
-            raise RuntimeError("policy was built without the model")
+    def act(self, images, state, prompt) -> Turn:
+        from ora.data.types import Message, TextContent
         from transformers import LogitsProcessorList, StoppingCriteriaList
 
-        t0 = time.perf_counter()
+        started = time.perf_counter()
         model_input, prompt_len, user = self.prepare(images, state, prompt)
-        t1 = time.perf_counter()
+        prepared = time.perf_counter()
         out = self.model.generate(
             **model_input,
             max_new_tokens=MAX_TEXT_TOKENS,
@@ -257,34 +255,39 @@ class OraPolicy(Policy):
             logits_processor=LogitsProcessorList([_Constrain(self.protocol, prompt_len)]),
             stopping_criteria=StoppingCriteriaList([_Stop(self.protocol, prompt_len)]),
         )
-        t2 = time.perf_counter()
-        gen = out[0, prompt_len:].tolist()
-        route = self.protocol.route(gen[0])
-        from ora.data.types import Message, TextContent
-
-        result = {"turn": route, "input": {**self.describe_input(model_input), "earlier turns": len(self.history) // 2}}
-        if route == "action":
-            ids = gen[: len(self.protocol.slots)]
-            action, token_text = self.adapter._finalize_action(ids, self.norm.action, True)
-            result.update(chunk=action.actions.float().cpu().numpy().astype(np.float32), tokens=[str(i) for i in ids])
-            reply = token_text
+        generated = time.perf_counter()
+        ids = out[0, prompt_len:].tolist()
+        kind = self.protocol.route(ids[0])
+        inputs = {**self.input_counts(model_input), "earlier_turns": len(self.history) // 2}
+        timings = {"prepare_ms": (prepared - started) * 1e3, "generate_ms": (generated - prepared) * 1e3}
+        if kind == "action":
+            ids = ids[: len(self.protocol.slots)]
+            action, reply = self.adapter._finalize_action(ids, self.norm.action, True)
+            turn = Turn(
+                kind="action",
+                chunk=action.actions.float().cpu().numpy(),
+                tokens=tuple(str(i) for i in ids),
+                inputs=inputs,
+                timings=timings,
+            )
         else:
-            text = self.adapter.processor.tokenizer.decode(gen, skip_special_tokens=False)
-            reply = text.replace("<|im_end|>", "").replace("<|robot_task_done|>", "")
-            result.update(chunk=None, text=reply.replace("<think>", "").replace("</think>", "").strip(), boxes=self.boxes(reply))
-        # the acted turn joins the context verbatim, as Ora's multi-turn driver does
+            reply = self.adapter.processor.tokenizer.decode(ids, skip_special_tokens=False)
+            reply = reply.replace("<|im_end|>", "").replace("<|robot_task_done|>", "")
+            text = reply.replace("<think>", "").replace("</think>", "").strip()
+            turn = Turn(kind=kind, text=text, boxes=boxes(text), inputs=inputs, timings=timings)
+        # the turn joins the context verbatim, as Ora's own multi-turn driver does
         self.history += [user, Message(role="assistant", content=[TextContent(type="text", text=reply)])]
-        result["timings"] = {"prepare_ms": (t1 - t0) * 1e3, "generate_ms": (t2 - t1) * 1e3}
-        return result
+        return turn
 
-    @staticmethod
-    def boxes(text: str) -> list[dict]:
-        """Ora grounds objects as ``{"bbox_2d": [x0, y0, x1, y1], "label": ...}`` in 0..1000 image coordinates."""
-        out = []
-        for match in BOX.finditer(text):
-            try:
-                box = json.loads(match.group(0))
-                out.append({"camera": box.get("camera"), "label": box.get("label", ""), "box": [v / 1000 for v in box["bbox_2d"]]})
-            except (ValueError, KeyError, TypeError):
-                continue  # a reply cut off mid-box
-        return out
+
+def boxes(text: str) -> tuple[Box, ...]:
+    """Ora names objects as ``{"bbox_2d": [x0, y0, x1, y1], "label": ...}`` in 0..1000 image coordinates."""
+    found = []
+    for match in BOX.finditer(text):
+        try:
+            raw = json.loads(match.group(0))
+            x0, y0, x1, y1 = (float(v) / 1000 for v in raw["bbox_2d"])
+        except (ValueError, KeyError, TypeError):
+            continue  # a reply that stopped in the middle of a box
+        found.append(Box(label=str(raw.get("label", "")), box=(x0, y0, x1, y1), camera=str(raw.get("camera", ""))))
+    return tuple(found)

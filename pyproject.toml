@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.24", "pillow>=9"]
 [project.optional-dependencies]
 torch = ["torch>=2.1"]
 hf = ["torch>=2.1", "transformers>=4.45"]
-dev = ["pytest>=7", "torch>=2.1"]
+dev = ["torch>=2.1", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
 archscope = "archscope.cli:main"
@@ -23,4 +23,23 @@ archscope = "archscope.cli:main"
 include = ["archscope*"]
 
 [tool.setuptools.package-data]
-"archscope.web" = ["page.html"]
+"archscope.web" = ["static/*.html", "static/*.css", "static/js/*.js"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "RUF"]
+ignore = ["E731", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["archscope"]
+
+[tool.mypy]
+python_version = "3.10"
+packages = ["archscope"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true

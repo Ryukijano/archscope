@@ -1,0 +1,183 @@
+"""What the web app can do, independent of HTTP: describe the setup, run episodes, and let a person take control."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from archscope.robot.interfaces import Embodiment, PolicyService, Station, check_compatible
+from archscope.robot.loop import Driver, save
+from archscope.robot.types import PolicySpec
+from archscope.web.episode import ConflictError, Episode
+
+SIM_STEP_LIMITS = (0.03, 5.0)
+JOG_LIMIT_M = 0.1
+SHUFFLE_SPACING_M = 0.10
+
+
+@dataclasses.dataclass
+class ConnectedRobot:
+    """A station with its robot adapter."""
+
+    station: Station
+    embodiment: Embodiment
+
+
+@dataclasses.dataclass
+class ConnectedPolicy:
+    """A policy (an in-process ``PolicyHost`` or a ``RemotePolicy``) with its spec."""
+
+    policy: PolicyService
+    spec: PolicySpec
+
+
+class App:
+    def __init__(
+        self,
+        robot: ConnectedRobot | None = None,
+        policy: ConnectedPolicy | None = None,
+        graph: dict[str, Any] | None = None,
+        runs: Path = Path("runs"),
+        stream_url: str | None = None,
+    ) -> None:
+        self.robot, self.policy, self.graph, self.runs, self.stream_url = robot, policy, graph, Path(runs), stream_url
+        self.episode = Episode()
+        self.activations: dict[int, dict[str, Any]] = {}
+        self.problems = (
+            check_compatible(policy.spec, robot.embodiment, robot.embodiment.info) if robot and policy else []
+        )
+
+    def config(self) -> dict[str, Any]:
+        robot = None
+        if self.robot is not None:
+            emb = self.robot.embodiment
+            robot = {
+                **dataclasses.asdict(self.robot.embodiment.info),
+                "arms": list(emb.arms),
+                "state_meaning": emb.state_meaning,
+                "can_jog": emb.can_jog,
+            }
+        return {
+            "station": robot,
+            "policy": dataclasses.asdict(self.policy.spec) if self.policy else None,
+            "has_graph": self.graph is not None,
+            "problems": self.problems,
+            "stream_url": self.stream_url,
+        }
+
+    # ---- episodes ----
+    def run(self, prompt: str, chunks: int, reset: bool) -> dict[str, Any]:
+        robot, connected = self._require_parts()
+        if self.problems:
+            raise ConflictError("; ".join(self.problems))
+
+        def body(episode_id: str, should_stop: Callable[[], bool], publish: Callable[[dict[str, Any]], None]) -> None:
+            self.activations.clear()
+            robot.station.set_free_run(False)
+            if reset:
+                robot.station.reset(full=True)
+            connected.policy.reset()
+            driver = Driver(robot.station, connected.policy, robot.embodiment, prompt)
+            for _ in range(chunks):
+                if should_stop():
+                    return
+                step = driver.step()
+                if step.turn.activations is not None:
+                    self.activations[step.seq] = step.turn.activations
+                publish(save(self.runs / episode_id, step, f"/runs/{episode_id}"))
+                if step.turn.kind == "done":
+                    return
+
+        return self.episode.start(prompt, body)
+
+    def stop(self) -> dict[str, Any]:
+        return self.episode.stop()
+
+    # ---- manual control ----
+    def robot_state(self) -> dict[str, Any]:
+        robot = self._require_robot()
+        state = robot.station.state()
+        return {
+            "arms": robot.embodiment.poses(state.joints),
+            "joints": state.joints.round(4).tolist(),
+            "sim_time": state.sim_time,
+            "free_run": state.free_run,
+        }
+
+    def jog(self, arm: str, delta: list[float], grip: float | None) -> dict[str, Any]:
+        robot = self._require_idle_robot()
+        if not robot.embodiment.can_jog:
+            raise ConflictError("this robot adapter does not support jogging")
+        joints = robot.station.state().joints
+        knots = robot.embodiment.jog(
+            joints, arm, np.clip(np.asarray(delta, np.float64), -JOG_LIMIT_M, JOG_LIMIT_M), grip
+        )
+        robot.station.play(knots)
+        return self.robot_state()
+
+    def set_free_run(self, on: bool) -> dict[str, Any]:
+        robot = self._require_idle_robot() if on else self._require_robot()
+        robot.station.set_free_run(on)
+        return self.robot_state()
+
+    def reset_scene(self) -> dict[str, Any]:
+        station = self._require_idle_robot().station
+        station.set_free_run(False)
+        station.reset(full=True)
+        return self.robot_state()
+
+    def advance(self, seconds: float) -> dict[str, Any]:
+        self._require_idle_robot().station.step(float(np.clip(seconds, *SIM_STEP_LIMITS)))
+        return self.robot_state()
+
+    def bodies(self) -> list[Any]:
+        return self._require_robot().station.bodies()
+
+    def view(self) -> bytes:
+        return self._require_robot().station.view(80)
+
+    def set_camera(self, eye: list[float], target: list[float]) -> None:
+        self._require_robot().station.set_view(eye, target)
+
+    def move_body(self, name: str, pos: list[float]) -> None:
+        self._require_idle_robot().station.set_body(name, pos)
+
+    def shuffle(self, seed: int | None) -> list[Any]:
+        """Scatter the loose objects over the area they already occupy, at least 10 cm apart, then let them settle."""
+        station = self._require_idle_robot().station
+        bodies = station.bodies()
+        if not bodies:
+            return []
+        rng = np.random.default_rng(seed)
+        xy = np.array([b.pos[:2] for b in bodies])
+        low, high = xy.min(axis=0) - 0.03, xy.max(axis=0) + 0.03
+        placed: list[np.ndarray] = []
+        for body in bodies:
+            spot = rng.uniform(low, high)
+            for _ in range(200):
+                if all(np.linalg.norm(spot - q) > SHUFFLE_SPACING_M for q in placed):
+                    break
+                spot = rng.uniform(low, high)
+            placed.append(spot)
+            station.set_body(body.name, [float(spot[0]), float(spot[1]), body.pos[2] + 0.01])
+        station.step(0.5)
+        return station.bodies()
+
+    def _require_parts(self) -> tuple[ConnectedRobot, ConnectedPolicy]:
+        if self.robot is None or self.policy is None:
+            raise ConflictError("no policy or station is connected")
+        return self.robot, self.policy
+
+    def _require_robot(self) -> ConnectedRobot:
+        if self.robot is None:
+            raise ConflictError("no station is connected")
+        return self.robot
+
+    def _require_idle_robot(self) -> ConnectedRobot:
+        if self.episode.active:
+            raise ConflictError("the policy is driving right now; stop the episode to take control")
+        return self._require_robot()

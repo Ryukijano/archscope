@@ -16,9 +16,27 @@ from pathlib import Path
 
 import numpy as np
 
+from archscope.robot.types import Camera, StationInfo
+
 sys.path.insert(0, str(Path(__file__).parent))
-from conventions import (ASSETS, ROBOT, CAMERA_HW, CAMERA_LABELS, ORA_CAMERA_KEYS, CELL_WALLS, dof_to_policy, gravcomp_bodies, home_state, load_cameras, mjcf_drives,
-                     policy_to_dof, scene_xml, seed_info)  # noqa: E402
+from conventions import (
+    ASSETS,
+    CAMERA_HW,
+    CAMERA_LABELS,
+    CELL_WALLS,
+    ORA_CAMERA_KEYS,
+    POLICY_JOINTS,
+    ROBOT_NAME,
+    ROBOT_SUMMARY,
+    dof_to_policy,
+    gravcomp_bodies,
+    home_state,
+    load_cameras,
+    mjcf_drives,
+    policy_to_dof,
+    scene_xml,
+    seed_info,
+)
 
 USD_OUT = ASSETS / "usd"
 CONTROL_DT = 1.0 / 30.0  # Ora's trained control period
@@ -73,12 +91,14 @@ def hide_collision_only(stage, usd_path: str) -> int:
     layer = Sdf.Layer.FindOrOpen(str(Path(usd_path).parent / "payloads" / "Physics" / "mujoco.usda"))
     group3 = set()
     if layer is not None:
+
         def visit(spec):
             attr = spec.attributes.get("mjc:group")
             if attr is not None and attr.default == 3:
                 group3.add(str(spec.path))
             for child in spec.nameChildren:
                 visit(child)
+
         for root in layer.rootPrims:
             visit(root)
     hidden = 0
@@ -222,7 +242,7 @@ def add_view_camera() -> None:
         viewport = vu.get_active_viewport()
         if viewport is not None:
             viewport.camera_path = VIEW_CAMERA
-    except Exception as exc:  # noqa: BLE001 - headless runs have no viewport
+    except Exception as exc:
         _log(f"viewport camera skipped: {exc}")
 
 
@@ -298,18 +318,21 @@ def build(seed: int = 0):
 
     stage, usd_path = import_scene(seed)
     roots, by_name = find_prims(stage)
-    _log(f"hid {hide_collision_only(stage, usd_path)} collision-only prims; placed {apply_layout(stage, by_name, seed)} free bodies (seed {seed})")
-    arms = sorted((r for r in roots if r.rsplit("/", 1)[-1] in ARM_ROOTS), key=lambda r: ARM_ROOTS.index(r.rsplit("/", 1)[-1]))
+    hidden = hide_collision_only(stage, usd_path)
+    placed = apply_layout(stage, by_name, seed)
+    _log(f"hid {hidden} collision-only prims; placed {placed} free bodies (seed {seed})")
+    arms = sorted(
+        (r for r in roots if r.rsplit("/", 1)[-1] in ARM_ROOTS), key=lambda r: ARM_ROOTS.index(r.rsplit("/", 1)[-1])
+    )
     _log(f"articulation roots: {len(roots)}; arms: {arms}")
     if len(arms) != 2:
         raise RuntimeError(f"expected left_arm and right_arm articulations, found {roots}")
-    _log(f"gravity disabled on {gravity_compensate(stage, arms, seed)} arm bodies (MuJoCo gravcomp + massless mounts)")
+    weightless = gravity_compensate(stage, arms, seed)
+    _log(f"gravity disabled on {weightless} arm bodies (MuJoCo gravcomp + massless mounts)")
     add_lights(stage)
     cams = add_cameras(stage, by_name, seed)
     world = World(stage_units_in_meters=1.0, physics_dt=PHYSICS_DT, rendering_dt=CONTROL_DT)
     return world, Station(world, arms, cams, mjcf_drives(scene_xml(seed)))
-
-
 
 
 class Scene:
@@ -331,25 +354,21 @@ class Scene:
     def set_view(self, eye, target) -> None:
         set_view_camera(eye, target)
 
-    def info(self) -> dict:
+    def info(self) -> StationInfo:
         seed = seed_info(self.seed)
         h, w = CAMERA_HW
-        return {
-            "robot": ROBOT,
-            "cameras": [{"key": k, "label": CAMERA_LABELS[k], "height": h, "width": w} for k in ORA_CAMERA_KEYS.values()],
-            "scene": {"task": seed["task"], "suggested_prompt": seed["prompt"]},
-            "simulator": "Isaac Sim (PhysX), lock-step: physics advances only while a chunk plays",
-            "embodiment": f"{HERE / 'embodiment.py'}:YamBimanual",
-            "view": {"target": list(DEFAULT_VIEW["target"]), "dist": 1.69, "yaw": -42.9, "pitch": 23.7},
-        }
-
-    def debug(self) -> dict:
-        measured = self.robot.joint_state()
-        gains = []
-        for art in self.robot.arts:
-            kps, kds = art._articulation_view.get_gains()
-            gains.append({"kp": np.asarray(kps).round(3).tolist(), "kd": np.asarray(kds).round(3).tolist()})
-        return {"gains": gains, "joints": measured.tolist(), "world_time": float(self.world.current_time)}
+        return StationInfo(
+            robot=ROBOT_NAME,
+            robot_summary=ROBOT_SUMMARY,
+            cameras=tuple(Camera(key=k, height=h, width=w, label=CAMERA_LABELS[k]) for k in ORA_CAMERA_KEYS.values()),
+            dof_names=tuple(POLICY_JOINTS),
+            control_dt=CONTROL_DT,
+            task=seed["task"],
+            suggested_prompt=seed["prompt"],
+            simulator="Isaac Sim (PhysX), lock-step: physics advances only while a chunk plays",
+            embodiment=f"{HERE / 'embodiment.py'}:YamBimanual",
+            view={"target": list(DEFAULT_VIEW["target"]), "dist": 1.69, "yaw": -42.9, "pitch": 23.7},
+        )
 
 
 def build_scene(argv: list[str]) -> Scene:

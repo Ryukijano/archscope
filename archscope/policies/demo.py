@@ -9,21 +9,29 @@ from __future__ import annotations
 
 import numpy as np
 
+from archscope.robot.fake import CAMERA
 from archscope.robot.interfaces import Policy
-
-CAMERA = {"key": "top", "height": 240, "width": 320}
+from archscope.robot.types import PolicySpec, Turn
 
 
 class Wave(Policy):
     def __init__(self) -> None:
         self.t = 0
 
-    def describe(self) -> dict:
-        return {"name": "Wave", "runtime": "numpy", "backbone": "none (scripted)",
-                "inputs": {"cameras": [CAMERA], "state": {"kind": "joint_pos_planar8", "dim": 8}},
-                "action": {"kind": "joint_pos_planar8", "dim": 8, "chunk_steps": 10,
-                           "meaning": "absolute joint targets: per arm shoulder, elbow, wrist (rad), gripper 0..1"},
-                "turns": {"action": "a scripted wave", "text": "says hello", "done": "stops after 30 chunks"}}
+    def describe(self) -> PolicySpec:
+        return PolicySpec(
+            name="Wave",
+            cameras=(CAMERA,),
+            state_kind="joint_pos_planar8",
+            state_dim=8,
+            action_kind="joint_pos_planar8",
+            action_dim=8,
+            chunk_steps=10,
+            runtime="numpy",
+            backbone="none (scripted)",
+            action_meaning="absolute joint targets: per arm shoulder, elbow, wrist (rad), gripper 0..1",
+            turns={"action": "a scripted wave", "text": "says hello", "done": "stops after 30 chunks"},
+        )
 
     def reset(self) -> None:
         self.t = 0
@@ -31,15 +39,15 @@ class Wave(Policy):
     def act(self, images, state, prompt):
         self.t += 1
         if self.t == 1:
-            return {"turn": "text", "text": f"Hello. I ignore the task ({prompt!r}) and wave both arms."}
+            return Turn(kind="text", text=f"Hello. I ignore the task ({prompt!r}) and wave both arms.")
         if self.t > 30:
-            return {"turn": "done", "text": "done waving"}
+            return Turn(kind="done", text="done waving")
         steps = np.arange(10)[:, None] / 10 + self.t
         chunk = np.repeat(np.asarray(state, np.float64)[None], 10, 0)
         chunk[:, 0] = 0.5 + 0.4 * np.sin(steps[:, 0])
         chunk[:, 4] = -0.5 - 0.4 * np.sin(steps[:, 0])
         chunk[:, 3] = chunk[:, 7] = 0.5 + 0.5 * np.cos(steps[:, 0])
-        return {"turn": "action", "chunk": chunk, "tokens": [f"t{self.t}"]}
+        return Turn(kind="action", chunk=chunk, tokens=(f"t{self.t}",))
 
 
 class TinyVisuomotor(Policy):
@@ -55,10 +63,18 @@ class TinyVisuomotor(Policy):
             def __init__(self) -> None:
                 super().__init__()
                 self.vision = nn.Sequential(
-                    nn.Conv2d(3, 16, 5, stride=4), nn.GELU(), nn.Conv2d(16, 32, 3, stride=2), nn.GELU(),
-                    nn.AdaptiveAvgPool2d(4), nn.Flatten(), nn.Linear(512, 128))
+                    nn.Conv2d(3, 16, 5, stride=4),
+                    nn.GELU(),
+                    nn.Conv2d(16, 32, 3, stride=2),
+                    nn.GELU(),
+                    nn.AdaptiveAvgPool2d(4),
+                    nn.Flatten(),
+                    nn.Linear(512, 128),
+                )
                 self.state_encoder = nn.Sequential(nn.Linear(8, 64), nn.GELU(), nn.Linear(64, 128))
-                self.blocks = nn.ModuleList([nn.Sequential(nn.LayerNorm(256), nn.Linear(256, 256), nn.GELU()) for _ in range(4)])
+                self.blocks = nn.ModuleList(
+                    [nn.Sequential(nn.LayerNorm(256), nn.Linear(256, 256), nn.GELU()) for _ in range(4)]
+                )
                 self.action_head = nn.Linear(256, 8 * 10)
 
             def forward(self, image, state):
@@ -70,11 +86,19 @@ class TinyVisuomotor(Policy):
         self.torch = torch
         self.net = Net().eval()
 
-    def describe(self) -> dict:
-        return {"name": "TinyVisuomotor", "runtime": "PyTorch CPU", "backbone": "conv encoder + MLP (untrained)",
-                "inputs": {"cameras": [CAMERA], "state": {"kind": "joint_pos_planar8", "dim": 8}},
-                "action": {"kind": "joint_delta_planar8", "dim": 8, "chunk_steps": 10,
-                           "meaning": "per-step joint changes (rad), gripper changes, per arm"}}
+    def describe(self) -> PolicySpec:
+        return PolicySpec(
+            name="TinyVisuomotor",
+            cameras=(CAMERA,),
+            state_kind="joint_pos_planar8",
+            state_dim=8,
+            action_kind="joint_delta_planar8",
+            action_dim=8,
+            chunk_steps=10,
+            runtime="PyTorch CPU",
+            backbone="conv encoder + MLP (untrained)",
+            action_meaning="per-step joint changes (rad) and gripper changes, per arm",
+        )
 
     def module(self):
         return self.net
@@ -82,6 +106,6 @@ class TinyVisuomotor(Policy):
     def act(self, images, state, prompt):
         torch = self.torch
         with torch.inference_mode():
-            img = torch.from_numpy(np.array(images["top"])).permute(2, 0, 1)[None].float() / 255
+            img = torch.from_numpy(np.array(images[CAMERA.key])).permute(2, 0, 1)[None].float() / 255
             out = self.net(img, torch.from_numpy(np.asarray(state, np.float32))[None])[0].numpy()
-        return {"turn": "action", "chunk": out * 0.03}
+        return Turn(kind="action", chunk=out * 0.03)

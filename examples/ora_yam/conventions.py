@@ -30,8 +30,12 @@ GRIPPER_CTRL_MAX = 0.0475  # abc_sim.env._GRIPPER_CTRL_MAX: policy 1.0 == finger
 ORA_CAMERA_KEYS = {"top": "base_0_rgb", "left": "left_wrist_0_rgb", "right": "right_wrist_0_rgb"}
 CAMERA_LABELS = {"base_0_rgb": "overhead", "left_wrist_0_rgb": "left wrist", "right_wrist_0_rgb": "right wrist"}
 
-ROBOT = {"name": "YAM bimanual station", "summary": "two 6-joint arms with parallel grippers on a tabletop"}
-CAMERA_HW = (450, 600)  # ora/playground/presets.py abc-sim camera_shapes (same 4:3 aspect as the 480x640 abc_sim render)
+ROBOT_NAME = "YAM bimanual station"
+ROBOT_SUMMARY = "two 6-joint arms with parallel grippers on a tabletop"
+CAMERA_HW = (
+    450,
+    600,
+)  # ora/playground/presets.py abc-sim camera_shapes (same 4:3 aspect as the 480x640 abc_sim render)
 
 
 def policy_to_dof(q14: np.ndarray, dof_names: list[str]) -> np.ndarray:
@@ -130,7 +134,6 @@ def load_cameras(seed: int = 0) -> dict[str, CameraSpec]:
 def home_state(seed: int = 0) -> np.ndarray:
     """abc_sim's reset pose for this seed, in policy coordinates."""
     return np.asarray(seed_info(seed)["state_home"], dtype=np.float32)
-
 
 
 def mjcf_drives(xml: Path) -> dict[str, dict[str, float]]:
