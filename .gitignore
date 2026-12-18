@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.venv/
+build/
+dist/
+runs/
+# working notes and experiments that are not part of the package
+PLAN.md
+prototypes/
+outputs/
+# per-machine settings and generated scene assets
+examples/*/local.env
+examples/*/assets/
+examples/*/runs/

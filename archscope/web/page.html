@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archscope</title>
+<style>
+  :root {
+    --paper: #f3efe4; --card: #fbf9f3; --ink: #1b1914; --muted: #6d675b; --line: #d9d2c2;
+    --arm0: #2f6f9f; --arm1: #b4532a; --text: #6a4c93; --done: #3d7a46;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --serif: "Iowan Old Style", Palatino, Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+  h1 { font: 600 22px var(--serif); margin: 0; white-space: nowrap; }
+  header .sub { color: var(--muted); }
+  #status { margin-left: auto; font: 12px var(--mono); padding: 3px 10px; border-radius: 99px; background: var(--line); white-space: nowrap; }
+  #status.running { background: #dfe9d8; color: var(--done); }
+  #status.error { background: #f3d9cf; color: var(--arm1); }
+  main { display: grid; grid-template-columns: 290px minmax(0, 1fr) 380px; gap: 14px; padding: 14px 20px 20px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  h2 { font: 600 15px var(--serif); margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  textarea { width: 100%; min-height: 70px; font: 14px system-ui; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; resize: vertical; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  input[type=number] { width: 64px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; font: 13px var(--mono); }
+  button { font: 600 13px system-ui; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }
+  button.ghost { background: transparent; color: var(--ink); }
+  button.small { font-size: 12px; padding: 3px 9px; margin-left: auto; font-weight: 500; }
+  button:disabled { opacity: .4; cursor: default; }
+  #steps { list-style: none; margin: 10px 0 0; padding: 0; max-height: calc(100vh - 330px); overflow: auto; }
+  #steps li { display: grid; grid-template-columns: 34px 58px 1fr; gap: 6px; align-items: center; padding: 6px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  #steps li:hover { background: #f0ebdf; }
+  #steps li.sel { background: #e9e2d2; }
+  .seq { font: 12px var(--mono); color: var(--muted); }
+  .badge { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; text-align: center; color: #fff; }
+  .badge.action { background: var(--arm0); } .badge.text { background: var(--text); } .badge.done { background: var(--done); }
+  .snip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .viewport { position: relative; aspect-ratio: 16 / 9; background: #e7e2d6; border-radius: 8px; overflow: hidden; }
+  .viewport img, .viewport iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
+  .viewport .msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; text-align: center; padding: 20px; }
+  .cams { display: grid; grid-template-columns: repeat(var(--ncam, 3), 1fr); gap: 8px; margin-top: 10px; }
+  .cam img { width: 100%; display: block; border-radius: 6px; background: #ddd; object-fit: contain; }
+  .cam .label { font: 11px var(--mono); color: var(--muted); margin-top: 3px; }
+  .box { position: absolute; border: 2px solid #f2c14e; border-radius: 3px; box-shadow: 0 0 0 1px #0006; }
+  .box span { position: absolute; top: -18px; left: -2px; background: #f2c14e; color: #1b1914; font: 11px var(--mono); padding: 0 4px; white-space: nowrap; }
+  #detail .empty { color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 12px; margin: 8px 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); }
+  .reason { white-space: pre-wrap; background: #f4f0e6; border-radius: 6px; padding: 8px; font-size: 13px; max-height: 210px; overflow: auto; }
+  .reason code { background: #f2c14e55; border-radius: 3px; }
+  .tokens { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .tokens span { font: 12px var(--mono); padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .about { font-size: 12px; color: var(--muted); margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .about b { color: var(--ink); font-weight: 600; }
+  svg text { font: 10px var(--mono); fill: var(--muted); }
+  .viewport img { cursor: grab; touch-action: none; user-select: none; -webkit-user-drag: none; }
+  .viewport img.dragging { cursor: grabbing; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  .toolbar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  .toolbar button, .pad button, .objs button { font-size: 12px; padding: 4px 9px; font-weight: 500; }
+  .toolbar label { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .ctl { border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: #fff; }
+  .ctl h3 { font: 600 13px var(--serif); margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 12px; padding: 3px 9px; font-weight: 500; }
+  .seg button.on { background: var(--ink); color: var(--paper); }
+  .pad { display: grid; grid-template-columns: repeat(3, 44px) 12px repeat(2, 52px); grid-auto-rows: 30px; gap: 4px; margin-top: 8px; align-items: center; }
+  .pad button { padding: 0; height: 30px; }
+  .pad .lbl { font: 10px var(--mono); color: var(--muted); text-align: center; }
+  .readout { font: 11px var(--mono); color: var(--muted); margin-top: 6px; white-space: pre; }
+  .objs { max-height: 168px; overflow: auto; font: 11px var(--mono); }
+  .objs .o { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+  .objs .o.sel { background: #e9e2d2; }
+  .nudge { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+  button.manual:disabled { opacity: .35; }
+  .arch { margin: 0 20px 24px; }
+  .arch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 14px; }
+  #spine { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+  .stage { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 7px 9px; cursor: pointer; min-width: 92px; position: relative; }
+  .stage:hover, .cell:hover { outline: 2px solid #1b191433; }
+  .stage.sel, .cell.sel { outline: 2px solid var(--ink); }
+  .stage .t { font: 600 12px system-ui; } .stage .m { font: 11px var(--mono); color: var(--muted); }
+  .stage::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--kc, #bbb); }
+  .arrow { align-self: center; color: var(--muted); font: 14px var(--mono); }
+  .group { flex-basis: 100%; }
+  .cells { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+  .period { display: flex; gap: 2px; padding: 2px; border-radius: 5px; background: #f1ece0; }
+  .cell { width: 26px; height: 30px; border-radius: 4px; display: grid; place-items: center; font: 10px var(--mono); color: #1b1914; cursor: pointer;
+          background: color-mix(in srgb, var(--kc) calc(15% + var(--heat, 0) * 85%), #fff); border-bottom: 3px solid var(--kc); }
+  #inspector { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; max-height: 560px; overflow: auto; }
+  #inspector .crumbs a { color: var(--arm0); cursor: pointer; } #inspector .crumbs { font: 11px var(--mono); margin-bottom: 6px; word-break: break-all; }
+  #inspector table { width: 100%; border-collapse: collapse; font: 11px var(--mono); margin-top: 6px; }
+  #inspector td, #inspector th { text-align: left; padding: 3px 4px; border-bottom: 1px solid #eee5d3; vertical-align: top; }
+  #inspector tr.kid { cursor: pointer; } #inspector tr.kid:hover { background: #f4f0e6; }
+  .bar { height: 6px; border-radius: 3px; background: var(--kc, #999); min-width: 1px; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-top: 10px; }
+  .kinds i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">archscope</h1>
+  <span class="sub" id="subtitle">Loading the station and policy…</span>
+  <span id="status">idle</span>
+</header>
+<main id="main">
+  <section id="task-card">
+    <h2>Task</h2>
+    <textarea id="prompt" placeholder="Describe a task for the robot"></textarea>
+    <div class="row">
+      <label for="chunks" class="hint" style="margin:0">chunks</label>
+      <input id="chunks" type="number" min="1" max="200" value="20">
+      <button id="run">Run</button>
+      <button id="stop" class="ghost" disabled>Stop</button>
+    </div>
+    <label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="keep-scene">
+      start from the scene as it is (keep your changes)</label>
+    <p class="hint" id="chunk-hint"></p>
+    <ul id="steps"></ul>
+    <div class="about" id="about"></div>
+  </section>
+
+  <section id="scene-card">
+    <h2><span id="scene-title">Scene</span> <span class="hint" id="view-hint">drag to orbit · scroll to zoom · shift-drag to pan · double-click to reset</span>
+      <button class="ghost small" id="view-mode" hidden>Interactive stream</button></h2>
+    <div class="viewport" id="viewport">
+      <img id="view-img" alt="simulator view">
+      <div class="msg" id="view-msg" hidden></div>
+    </div>
+    <div class="toolbar">
+      <span class="hint" style="margin:0">camera</span>
+      <button class="ghost" data-preset="three">¾</button><button class="ghost" data-preset="front">front</button>
+      <button class="ghost" data-preset="top">top</button><button class="ghost" data-preset="left">left</button>
+      <button class="ghost" data-preset="right">right</button><button class="ghost" data-preset="behind">robot's eye</button>
+      <span class="sep"></span>
+      <span class="hint" style="margin:0">simulation</span>
+      <button class="ghost manual" id="sim-reset">reset scene</button>
+      <button class="ghost manual" id="sim-step">step 0.5 s</button>
+      <label><input type="checkbox" class="manual" id="sim-free"> run physics freely</label>
+      <span class="hint" id="sim-time" style="margin:0 0 0 auto"></span>
+    </div>
+    <div class="controls">
+      <div class="ctl" id="drive-card">
+        <h3>Drive the robot <span class="seg" id="arm-seg"></span></h3>
+        <div class="hint" style="margin:0">step <span class="seg" id="step-seg"><button data-s="0.01">1 cm</button><button data-s="0.02" class="on">2 cm</button><button data-s="0.05">5 cm</button></span></div>
+        <div class="pad">
+          <span></span><button class="manual" data-jog="1,0,0" title="forward (W)">▲</button><span></span><span></span><button class="manual" data-jog="0,0,1" title="up (R)">up</button><button class="manual" data-grip="1" title="open gripper (O)">open</button>
+          <button class="manual" data-jog="0,1,0" title="left (A)">◀</button><span class="lbl">x · y</span><button class="manual" data-jog="0,-1,0" title="right (D)">▶</button><span></span><button class="manual" data-jog="0,0,-1" title="down (F)">down</button><button class="manual" data-grip="0" title="close gripper (C)">close</button>
+          <span></span><button class="manual" data-jog="-1,0,0" title="back (S)">▼</button><span></span>
+        </div>
+        <div class="readout" id="readout"></div>
+        <div class="hint">Keys W A S D move, R F up and down, O C gripper, Tab switches arm. Moves go through the same robot adapter as the policy's actions.</div>
+      </div>
+      <div class="ctl" id="objects-card">
+        <h3>Objects <button class="ghost small manual" id="shuffle">shuffle</button></h3>
+        <div class="objs" id="objs"></div>
+        <div class="nudge" id="nudge">
+          <button class="manual" data-n="1,0">+x</button><button class="manual" data-n="-1,0">−x</button>
+          <button class="manual" data-n="0,1">+y</button><button class="manual" data-n="0,-1">−y</button>
+          <button class="manual" data-lift="1">lift 10 cm</button>
+        </div>
+        <div class="hint">Pick an object, then nudge it 3 cm. Physics settles it on the next step.</div>
+      </div>
+    </div>
+    <h2 style="margin-top:12px"><span id="seen-title">What the policy saw</span> <span id="seen-step" class="hint"></span></h2>
+    <div class="cams" id="cams"></div>
+  </section>
+
+  <section id="detail"><h2>Step</h2><p class="empty">Run a task, then pick a step.</p></section>
+</main>
+<section class="arch" id="arch">
+  <h2>Architecture <span class="hint" id="arch-sub">loading the model graph…</span></h2>
+  <div class="arch-grid">
+    <div>
+      <div id="spine"></div>
+      <div class="kinds" id="kinds"></div>
+      <p class="hint" id="heat-hint">Run a task to see which parts of the network fire at each step.</p>
+    </div>
+    <div id="inspector"><span class="hint">Click a stage or a layer to look inside it.</span></div>
+  </div>
+</section>
+<script>
+const $ = (id) => document.getElementById(id);
+let cfg = null, state = { steps: [] }, selected = null, follow = true, mode = "render";
+const ARM_COLORS = ["var(--arm0)", "var(--arm1)"];
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const policyName = () => (cfg && cfg.policy.name) || "the policy";
+// the cameras the policy reads, labelled the way the station labels them
+const policyCams = () => !cfg || !cfg.policy ? [] : cfg.policy.inputs.cameras.map((c) =>
+  ({ key: c.key, label: ((cfg.station.cameras || []).find((x) => x.key === c.key) || {}).label || c.key }));
+const cameras = policyCams;
+const arms = () => (cfg && cfg.station ? cfg.station.robot.arms || [] : []);
+
+async function loadConfig() {
+  try {
+    const r = await fetch("/api/config");
+    if (!r.ok) throw new Error((await r.json()).error);
+    cfg = await r.json();
+  } catch (e) {
+    $("subtitle").textContent = `App server not reachable: ${e.message}`;
+    setTimeout(loadConfig, 3000);
+    return;
+  }
+  const p = cfg.policy, s = cfg.station;
+  $("arch").hidden = !cfg.has_graph;
+  if (!s || !p) {  // architecture only
+    $("main").hidden = true;
+    $("title").textContent = "archscope";
+    $("subtitle").textContent = "the structure of the model, read from the module itself";
+    return;
+  }
+  const robot = s.robot, hz = Math.round(1 / s.control_dt);
+  document.title = `${p.name} · ${robot.name}`;
+  $("title").textContent = `${p.name}`;
+  $("subtitle").textContent = `reads ${policyCams().length} camera${policyCams().length === 1 ? "" : "s"} and the robot's state, then moves the ${robot.name}.`;
+  $("scene-title").textContent = s.simulator.split(/[,(]/)[0].trim();
+  $("chunk-hint").textContent = `Each chunk is ${p.action.chunk_steps} steps at ${hz} Hz. The world pauses while ${p.name} thinks.`;
+  $("seen-title").textContent = `What ${p.name} saw`;
+  if (cfg.problems.length) { $("subtitle").textContent = "Cannot run: " + cfg.problems.join("; "); }
+  if (!$("prompt").value) $("prompt").value = (s.scene && s.scene.suggested_prompt) || "";
+  $("view-mode").hidden = !cfg.stream_url;
+  $("drive-card").hidden = !s.can_jog || !arms().length;
+  if (s.view) Object.assign(HOME_VIEW, s.view), Object.assign(cam, JSON.parse(JSON.stringify(HOME_VIEW)));
+  const params = p.parameters ? `${fmtP(p.parameters)} parameters` : "";
+  const turns = p.turns ? `Each turn is one of: ${Object.entries(p.turns).map(([k, v]) => `<b>${esc(k)}</b> (${esc(v)})`).join(", ")}.<br>` : "";
+  $("about").innerHTML =
+    `<b>${esc(p.name)}</b>${p.backbone ? " · " + esc(p.backbone) : ""}${params ? " · " + params : ""}<br>${esc(p.runtime || "")}<br>` +
+    `Action: ${esc(p.action.meaning || p.action.kind)} (${p.action.dim} numbers × ${p.action.chunk_steps} steps).<br>${turns}` +
+    `<b>${esc(robot.name)}</b>${robot.summary ? ": " + esc(robot.summary) : ""}. State: ${esc(robot.state || "")}.<br>${esc(s.simulator)}`;
+}
+
+// --- viewport: the station's own render on this port, or the WebRTC stream ---
+let viewBusy = false;
+async function refreshView() {
+  if (mode !== "render" || viewBusy || document.hidden || !cfg || !cfg.station) return;
+  viewBusy = true;
+  try {
+    const r = await fetch(`/api/view.jpg?t=${Date.now()}`);
+    if (!r.ok) throw new Error((await r.json()).error);
+    const url = URL.createObjectURL(await r.blob());
+    const img = $("view-img"), old = img.src;
+    img.src = url; img.hidden = false; $("view-msg").hidden = true;
+    if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+  } catch (e) {
+    $("view-msg").textContent = `Simulator not reachable: ${e.message}`;
+    $("view-msg").hidden = false;
+  } finally { viewBusy = false; }
+}
+$("view-mode").onclick = () => {
+  const vp = $("viewport");
+  vp.querySelector("iframe")?.remove();
+  if (mode === "render") {
+    mode = "stream";
+    const f = document.createElement("iframe");
+    f.title = "interactive stream"; f.allow = "autoplay; fullscreen";
+    f.src = cfg.stream_url.replace("{host}", location.hostname);
+    vp.appendChild(f); $("view-img").hidden = true;
+    $("view-mode").textContent = "Station view";
+    $("view-hint").textContent = "WebRTC stream, one browser tab at a time; drag to orbit";
+  } else {
+    mode = "render"; $("view-img").hidden = false;
+    $("view-mode").textContent = "Interactive stream";
+    $("view-hint").textContent = "station view, updates as the robot moves";
+    refreshView();
+  }
+};
+
+// --- steps ---
+function renderSteps() {
+  $("steps").innerHTML = state.steps.map((s) => {
+    const snip = s.turn === "action" ? (s.tokens.length ? s.tokens.join(" ") : `${s.chunk.length}-step chunk`) : s.text.replace(/<\/?think>/g, "").trim();
+    return `<li data-seq="${s.seq}" class="${s.seq === selected ? "sel" : ""}"><span class="seq">${s.seq}</span>` +
+      `<span class="badge ${s.turn}">${s.turn}</span><span class="snip">${esc(snip)}</span></li>`;
+  }).join("");
+  $("steps").querySelectorAll("li").forEach((li) => li.onclick = () => { follow = false; select(+li.dataset.seq); });
+}
+
+function plot(chunk) {
+  const paths = cfg.policy.action.paths;
+  const W = 340, H = 170, pad = 22;
+  if (paths && paths.length) {
+    // top-down view of each declared path (e.g. a gripper), relative to where it was when the chunk was chosen
+    const pts = paths.flatMap((a) => chunk.map((r) => [r[a.x], r[a.y]]));
+    const span = Math.max(0.02, ...pts.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))));
+    const sx = (y) => W / 2 - (y / span) * (W / 2 - pad), sy = (x) => H / 2 - (x / span) * (H / 2 - pad);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%"><line x1="${W / 2}" y1="8" x2="${W / 2}" y2="${H - 8}" stroke="#d9d2c2"/>` +
+      `<line x1="8" y1="${H / 2}" x2="${W - 8}" y2="${H / 2}" stroke="#d9d2c2"/><text x="${W / 2 + 4}" y="14">+x forward</text>` +
+      `<text x="10" y="${H / 2 - 4}">+y</text><text x="${W - 70}" y="${H - 6}">±${(span * 100).toFixed(1)} cm</text>`;
+    paths.forEach((a, k) => {
+      const color = ARM_COLORS[k % ARM_COLORS.length];
+      const p = [[0, 0], ...chunk.map((r) => [r[a.x], r[a.y]])].map(([x, y]) => `${sx(y).toFixed(1)},${sy(x).toFixed(1)}`);
+      svg += `<polyline points="${p.join(" ")}" fill="none" stroke="${color}" stroke-width="2"/>`;
+      chunk.forEach((r, i) => svg += `<circle cx="${sx(r[a.y])}" cy="${sy(r[a.x])}" r="${2.5 + i * 0.6}" fill="${color}"/>`);
+    });
+    return svg + "</svg>";
+  }
+  // otherwise: every action dimension over the chunk's steps
+  const flat = chunk.flat(), lo = Math.min(...flat), hi = Math.max(...flat), rng = Math.max(hi - lo, 1e-6);
+  const x = (i) => pad + (i / Math.max(chunk.length - 1, 1)) * (W - 2 * pad), y = (v) => H - pad - ((v - lo) / rng) * (H - 2 * pad);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%"><text x="4" y="12">${hi.toFixed(3)}</text><text x="4" y="${H - 4}">${lo.toFixed(3)}</text>` +
+    `<text x="${W - 60}" y="${H - 4}">step →</text>`;
+  chunk[0].forEach((_, d) => {
+    const hue = Math.round((d * 360) / chunk[0].length);
+    svg += `<polyline points="${chunk.map((r, i) => `${x(i).toFixed(1)},${y(r[d]).toFixed(1)}`).join(" ")}" fill="none" stroke="hsl(${hue} 45% 45%)" stroke-width="1.5"><title>dim ${d}</title></polyline>`;
+  });
+  return svg + "</svg>";
+}
+
+function select(seq) {
+  const s = state.steps.find((x) => x.seq === seq);
+  if (!s || !cfg) return;
+  selected = seq;
+  renderSteps();
+  if (s.has_activations) loadActs(seq);
+  const p = cfg.policy;
+  $("seen-step").textContent = `step ${s.seq}`;
+  $("cams").style.setProperty("--ncam", Math.min(cameras().length, 3));
+  $("cams").innerHTML = cameras().map(({ key, label }) => {
+    const marks = (s.boxes || []).filter((b) => (b.camera || cameras()[0].key) === key).map((b) => {
+      const [x0, y0, x1, y1] = b.box.map((v) => v * 100);  // normalized 0..1 image coordinates
+      return `<div class="box" style="left:${x0}%;top:${y0}%;width:${x1 - x0}%;height:${y1 - y0}%"><span>${esc(b.label || "")}</span></div>`;
+    }).join("");
+    return `<div class="cam"><div style="position:relative"><img src="${s.frames[key]}" alt="${esc(label)} camera, step ${s.seq}">${marks}</div>` +
+      `<div class="label">${esc(label)} · ${esc(key)}</div></div>`;
+  }).join("");
+  const t = s.timings || {}, inp = s.input || {};
+  const legend = (p.action.paths || []).map((a, k) => `<span><i style="background:${ARM_COLORS[k % ARM_COLORS.length]}"></i>${esc(a.name)}</span>`).join("");
+  const moved = Object.entries(s.moved || {}).map(([a, d]) => `<dt>moved ${esc(a)}</dt><dd>${d.map((v) => (v * 100).toFixed(1)).join(", ")} cm</dd>`).join("");
+  const ms = (v) => v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${v.toFixed(0)} ms`;
+  const turnHint = (p.turns || {})[s.turn] || "";
+  $("detail").innerHTML = `<h2>Step ${s.seq} · <span class="badge ${s.turn}">${s.turn}</span></h2>` +
+    (turnHint ? `<div class="hint">${esc(turnHint)}</div>` : "") +
+    (s.tokens.length ? `<div class="tokens">${s.tokens.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : "") +
+    (s.text ? `<div class="reason">${esc(s.text)}</div>` : "") +
+    (s.turn === "action" ? `<div class="legend">${legend}</div>${plot(s.chunk)}` : "") +
+    `<dl class="kv">${moved}` +
+    Object.entries(t).map(([k, v]) => `<dt>${esc(k.replace(/_ms$/, ""))}</dt><dd>${ms(v)}</dd>`).join("") +
+    Object.entries(inp).filter(([, v]) => v !== null && typeof v !== "object").map(([k, v]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(v)}</dd>`).join("") +
+    `</dl>`;
+}
+
+async function poll() {
+  try {
+    state = await (await fetch("/api/state")).json();
+    const st = $("status");
+    st.textContent = state.status + (state.error ? `: ${state.error}` : "");
+    st.className = state.status;
+    const busy = ["starting", "running", "stopping"].includes(state.status);
+    $("run").disabled = busy || !cfg || !cfg.policy || cfg.problems.length > 0; $("stop").disabled = !busy;
+    document.querySelectorAll(".manual").forEach((b) => b.disabled = busy);
+    driving = busy;
+    renderSteps();
+    const last = state.steps[state.steps.length - 1];
+    if (last && (follow || selected === null) && last.seq !== selected) select(last.seq);
+  } catch (e) { $("status").textContent = "page server unreachable"; }
+}
+
+$("run").onclick = async () => {
+  follow = true; selected = null;
+  const r = await fetch("/api/run", { method: "POST", body: JSON.stringify({ prompt: $("prompt").value, chunks: +$("chunks").value, reset: !$("keep-scene").checked }) });
+  if (!r.ok) alert((await r.json()).error);
+  poll();
+};
+$("stop").onclick = () => fetch("/api/stop", { method: "POST" }).then(poll);
+
+// --- architecture: structure from the model itself, heat from the selected step ---
+const KIND_COLORS = { attention: "#c99a2e", recurrent: "#2f6f9f", mlp: "#7a9a4a", norm: "#9a8f7a", embedding: "#8a5fa8",
+  vision: "#3d8a6e", conv: "#3d8a6e", head: "#b4532a", position: "#b0a48a", linear: "#6d675b", activation: "#b0a48a", block: "#6d675b" };
+let G = null, acts = null, actsSeq = null, inspected = null;
+const kc = (kind) => KIND_COLORS[kind] || "#999";
+const fmtP = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
+const shp = (s) => s ? "[" + s.join("×") + "]" : "–";
+
+async function loadGraph() {
+  try {
+    const r = await fetch("/api/graph");
+    if (!r.ok) throw new Error((await r.json()).error);
+    G = await r.json();
+  } catch (e) { $("arch-sub").textContent = `graph not available: ${e.message}`; return; }
+  $("arch-sub").textContent = `${G.name} · ${fmtP(G.params)} parameters · ${G.modules} modules · ` +
+    G.groups.filter((g) => g.members.length > 1).map((g) => `${g.container.split(".").slice(-2).join(".")}: ${g.formula}`).join(" · ");
+  const used = new Set(Object.values(G.nodes).map((n) => n.kind));
+  $("kinds").innerHTML = Object.keys(KIND_COLORS).filter((k) => used.has(k)).map((k) => `<span><i style="background:${kc(k)}"></i>${k}</span>`).join("");
+  renderSpine();
+}
+
+function memberKind(path, label) {
+  // a repeated member is coloured by the child that sets it apart (its mixer), else by itself
+  const n = G.nodes[path];
+  const kid = n.children.map((c) => G.nodes[c]).find((c) => c.label === label);
+  return (kid || n).kind;
+}
+
+function stages() {
+  const groupOf = Object.fromEntries(G.groups.filter((g) => g.members.length > 1).map((g) => [g.container, g]));
+  const below = {};
+  const hasGroup = (p) => below[p] ??= (p in groupOf) || G.nodes[p].children.some(hasGroup);
+  const out = [];
+  const walk = (p) => G.nodes[p].children.forEach((c) => {
+    if (groupOf[c]) out.push({ type: "group", path: c, group: groupOf[c] });
+    else if (hasGroup(c)) walk(c);
+    else out.push({ type: "module", path: c });
+  });
+  walk("");
+  const first = (s) => s.type === "group" ? Math.min(...s.group.members.map((m) => G.nodes[m].first_call ?? 1e9)) : (G.nodes[s.path].first_call ?? 1e9);
+  return out.filter((s) => first(s) < 1e9).sort((a, b) => first(a) - first(b));
+}
+
+function heatOf(paths) {
+  if (!acts) return {};
+  // log scale: the residual stream grows with depth, so a linear scale would only ever show the last layers
+  const vals = paths.map((p) => Math.log1p(acts.rms[p] ?? 0)), max = Math.max(...vals, 1e-9);
+  return Object.fromEntries(paths.map((p, i) => [p, vals[i] / max]));
+}
+
+function renderSpine() {
+  if (!G) return;
+  const parts = [];
+  stages().forEach((s, i) => {
+    if (i) parts.push(`<span class="arrow">→</span>`);
+    if (s.type === "module") {
+      const n = G.nodes[s.path], r = acts?.rms[s.path];
+      parts.push(`<div class="stage ${inspected === s.path ? "sel" : ""}" style="--kc:${kc(n.kind)}" data-path="${s.path}">` +
+        `<div class="t">${esc(n.label)}</div><div class="m">${esc(n.name)} · ${fmtP(n.params)}</div><div class="m">→ ${shp(n.out)}${r != null ? ` · rms ${r.toFixed(2)}` : ""}</div></div>`);
+    } else {
+      const g = s.group, heat = heatOf(g.members);
+      let cells = "", row = "";
+      g.members.forEach((m, j) => {
+        const kind = memberKind(m, g.member_labels[j]);
+        row += `<div class="cell ${inspected === m ? "sel" : ""}" data-path="${m}" style="--kc:${kc(kind)};--heat:${(heat[m] ?? 0).toFixed(3)}" title="${esc(m)} · ${esc(g.member_labels[j])}">${m.split(".").pop()}</div>`;
+        if ((j + 1) % g.period === 0 || j === g.members.length - 1) { cells += `<div class="period">${row}</div>`; row = ""; }
+      });
+      const n = G.nodes[g.container];
+      parts.push(`<div class="stage group ${inspected === g.container ? "sel" : ""}" style="--kc:${kc(memberKind(g.members[0], g.member_labels[0]))}" data-path="${g.container}">` +
+        `<div class="t">${esc(g.container)} <span class="m">${esc(g.formula)} · ${fmtP(n.params)}</span></div><div class="cells">${cells}</div></div>`);
+    }
+  });
+  $("spine").innerHTML = parts.join("");
+  $("spine").querySelectorAll("[data-path]").forEach((el) => el.onclick = (e) => { e.stopPropagation(); inspect(el.dataset.path); });
+}
+
+function inspect(path) {
+  inspected = path;
+  const n = G.nodes[path];
+  const segs = path.split(".");
+  const crumbs = segs.map((seg, i) => `<a data-p="${segs.slice(0, i + 1).join(".")}">${esc(seg)}</a>`).join(".");
+  const kids = n.children.map((c) => G.nodes[c]).sort((a, b) => (a.first_call ?? 1e9) - (b.first_call ?? 1e9));
+  const heat = heatOf(kids.map((k) => k.path));
+  const r = acts?.rms[path], calls = acts?.calls[path];
+  $("inspector").innerHTML = `<div class="crumbs">${crumbs}</div>` +
+    `<div style="font:600 14px var(--serif)">${esc(n.label)} <span class="badge" style="background:${kc(n.kind)}">${n.kind}</span></div>` +
+    `<dl class="kv"><dt>class</dt><dd>${esc(n.cls)}</dd><dt>parameters</dt><dd>${fmtP(n.params)} (${n.params.toLocaleString()})</dd>` +
+    `<dt>input</dt><dd>${(n.in || []).map(shp).join(", ") || "–"}</dd><dt>output</dt><dd>${shp(n.out)}</dd>` +
+    (r != null ? `<dt>this step</dt><dd>peak rms ${r.toFixed(3)} · ${calls} call${calls === 1 ? "" : "s"}</dd>` : "") + `</dl>` +
+    (kids.length ? `<table><tr><th>inside, in call order</th><th>output</th><th>params</th><th>fired</th></tr>` +
+      kids.map((k) => `<tr class="kid" data-p="${k.path}"><td><b>${esc(k.name)}</b> ${esc(k.label)}</td><td>${shp(k.out)}</td><td>${fmtP(k.params)}</td>` +
+        `<td style="width:70px"><div class="bar" style="--kc:${kc(k.kind)};width:${((heat[k.path] ?? 0) * 100).toFixed(0)}%"></div></td></tr>`).join("") + `</table>` : "") +
+    (n.tensors.length ? `<table><tr><th>weights</th><th>shape</th><th>dtype</th></tr>` +
+      n.tensors.map((t) => `<tr><td>${esc(t.name)}</td><td>${shp(t.shape)}</td><td>${t.dtype}</td></tr>`).join("") + `</table>` : "");
+  $("inspector").querySelectorAll("[data-p]").forEach((el) => el.onclick = () => el.dataset.p === "" ? null : inspect(el.dataset.p));
+  renderSpine();
+}
+
+async function loadActs(seq) {
+  if (actsSeq === seq) return;
+  const r = await fetch(`/api/activations?seq=${seq}`);
+  if (!r.ok) return;
+  acts = await r.json(); actsSeq = seq;
+  $("heat-hint").textContent = `Heat: how strongly each module fired on step ${seq} (peak RMS of its output, log scale, relative to its siblings).`;
+  renderSpine();
+  if (inspected) inspect(inspected);
+}
+
+// --- control: camera, simulation, robot, objects ---
+let driving = false, arm = null, stepM = 0.02, pickedObj = null;
+const HOME_VIEW = { target: [0.42, 0.0, 0.82], dist: 1.69, yaw: -42.9, pitch: 23.7 };
+const cam = JSON.parse(JSON.stringify(HOME_VIEW));
+const PRESETS = { three: [-42.9, 23.7, 1.69], front: [0, 18, 1.6], top: [0, 86, 1.55], left: [90, 22, 1.6], right: [-90, 22, 1.6], behind: [180, 32, 1.35] };
+const rad = (d) => d * Math.PI / 180;
+function eye() {
+  const [cy, sy, cp, sp] = [Math.cos(rad(cam.yaw)), Math.sin(rad(cam.yaw)), Math.cos(rad(cam.pitch)), Math.sin(rad(cam.pitch))];
+  return [cam.target[0] + cam.dist * cp * cy, cam.target[1] + cam.dist * cp * sy, cam.target[2] + cam.dist * sp];
+}
+let camTimer = null;
+function pushCamera() {
+  if (camTimer) return;
+  camTimer = setTimeout(async () => {
+    camTimer = null;
+    await post("/api/camera", { eye: eye(), target: cam.target }, false);
+    viewBusy = false; refreshView();
+  }, 60);
+}
+async function post(url, body, report = true) {
+  const r = await fetch(url, { method: "POST", body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok && report) flash(data.error || r.statusText);
+  return r.ok ? data : null;
+}
+function flash(msg) { $("sim-time").textContent = msg; $("sim-time").style.color = "var(--arm1)"; setTimeout(() => $("sim-time").style.color = "", 3000); }
+
+(() => {
+  const img = $("view-img");
+  let drag = null;
+  img.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 }; img.setPointerCapture(e.pointerId); img.classList.add("dragging"); });
+  img.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.pan) {
+      const k = cam.dist * 0.0015, yr = rad(cam.yaw);
+      cam.target[0] += (-Math.sin(yr) * dx) * -k; cam.target[1] += (Math.cos(yr) * dx) * -k; cam.target[2] += dy * k;
+    } else { cam.yaw -= dx * 0.35; cam.pitch = Math.max(-10, Math.min(88, cam.pitch + dy * 0.3)); }
+    pushCamera();
+  });
+  const end = () => { drag = null; img.classList.remove("dragging"); };
+  img.addEventListener("pointerup", end); img.addEventListener("pointercancel", end);
+  img.addEventListener("contextmenu", (e) => e.preventDefault());
+  img.addEventListener("wheel", (e) => { e.preventDefault(); cam.dist = Math.max(0.35, Math.min(4, cam.dist * Math.exp(e.deltaY * 0.001))); pushCamera(); }, { passive: false });
+  img.addEventListener("dblclick", () => { Object.assign(cam, JSON.parse(JSON.stringify(HOME_VIEW))); pushCamera(); });
+})();
+document.querySelectorAll("[data-preset]").forEach((b) => b.onclick = () => {
+  const [yaw, pitch, f] = PRESETS[b.dataset.preset]; Object.assign(cam, { yaw, pitch, dist: HOME_VIEW.dist * f / 1.69, target: [...HOME_VIEW.target] }); pushCamera();
+});
+
+$("sim-reset").onclick = async () => { await post("/api/sim", { action: "reset" }); $("sim-free").checked = false; refreshRobot(); loadBodies(); };
+$("sim-step").onclick = async () => { await post("/api/sim", { action: "step", seconds: 0.5 }); refreshRobot(); loadBodies(); };
+$("sim-free").onchange = async (e) => { if (!(await post("/api/sim", { action: "free_run", on: e.target.checked }))) e.target.checked = false; };
+
+function setupArms() {
+  if (!cfg) return;
+  const names = arms().map((a) => a.name);
+  arm = arm || names[0];
+  $("arm-seg").innerHTML = names.map((n) => `<button data-arm="${n}" class="${n === arm ? "on" : ""}">${esc(n)}</button>`).join("");
+  $("arm-seg").querySelectorAll("button").forEach((b) => b.onclick = () => { arm = b.dataset.arm; setupArms(); });
+}
+$("step-seg").querySelectorAll("button").forEach((b) => b.onclick = () => {
+  stepM = +b.dataset.s; $("step-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+});
+let jogging = false;
+async function doJog(delta, grip) {
+  if (jogging || driving || !arm) return;
+  jogging = true;
+  try {
+    const st = await post("/api/jog", { arm, delta: delta && delta.map((v) => v * stepM), grip: grip ?? null });
+    if (st) showRobot(st);
+    viewBusy = false; refreshView();
+  } finally { jogging = false; }
+}
+document.querySelectorAll("[data-jog]").forEach((b) => b.onclick = () => doJog(b.dataset.jog.split(",").map(Number)));
+document.querySelectorAll("[data-grip]").forEach((b) => b.onclick = () => doJog(null, +b.dataset.grip));
+const KEYS = { w: [1, 0, 0], s: [-1, 0, 0], a: [0, 1, 0], d: [0, -1, 0], r: [0, 0, 1], f: [0, 0, -1] };
+document.addEventListener("keydown", (e) => {
+  if (["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (KEYS[k]) { e.preventDefault(); doJog(KEYS[k]); }
+  else if (k === "o") doJog(null, 1); else if (k === "c") doJog(null, 0);
+  else if (e.key === "Tab" && cfg) { e.preventDefault(); const n = arms().map((a) => a.name); arm = n[(n.indexOf(arm) + 1) % n.length]; setupArms(); }
+});
+function showRobot(st) {
+  $("readout").textContent = Object.entries(st.arms).map(([n, a]) =>
+    `${n.padEnd(6)} x ${(a.pos[0] * 100).toFixed(1).padStart(6)}  y ${(a.pos[1] * 100).toFixed(1).padStart(6)}  z ${(a.pos[2] * 100).toFixed(1).padStart(6)} cm  grip ${a.gripper.toFixed(2)}`).join("\n");
+  $("sim-time").textContent = `sim time ${st.sim_time.toFixed(2)} s${st.free_run ? " · running" : " · paused"}`;
+}
+async function refreshRobot() { if (!cfg || !cfg.station) return; try { const r = await fetch("/api/robot"); if (r.ok) showRobot(await r.json()); } catch (e) { /* station restarting */ } }
+
+async function loadBodies() {
+  if (!cfg || !cfg.station) return;
+  const r = await fetch("/api/bodies"); if (!r.ok) return;
+  const { bodies } = await r.json();
+  $("objects-card").hidden = !bodies.length;
+  pickedObj = pickedObj || bodies[0]?.name;
+  $("objs").innerHTML = bodies.map((b) => `<div class="o ${b.name === pickedObj ? "sel" : ""}" data-name="${esc(b.name)}"><span>${esc(b.name)}</span>` +
+    `<span>${b.pos.map((v) => (v * 100).toFixed(0)).join(", ")} cm</span></div>`).join("");
+  $("objs").querySelectorAll(".o").forEach((el) => el.onclick = () => { pickedObj = el.dataset.name; loadBodies(); });
+  window._bodies = bodies;
+}
+async function moveObj(dx, dy, dz) {
+  const b = (window._bodies || []).find((x) => x.name === pickedObj); if (!b) return;
+  if (await post("/api/body", { name: b.name, pos: [b.pos[0] + dx, b.pos[1] + dy, b.pos[2] + dz] })) {
+    await post("/api/sim", { action: "step", seconds: dz > 0 ? 1.0 : 0.2 }); loadBodies(); viewBusy = false; refreshView();
+  }
+}
+document.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => { const [x, y] = b.dataset.n.split(",").map(Number); moveObj(x * 0.03, y * 0.03, 0); });
+document.querySelector("[data-lift]").onclick = () => moveObj(0, 0, 0.10);
+$("shuffle").onclick = async () => { if (await post("/api/shuffle", {})) { loadBodies(); viewBusy = false; refreshView(); } };
+setInterval(() => { if (!document.hidden) refreshRobot(); }, 1500);
+
+loadConfig().then(() => { setupArms(); poll(); loadBodies(); refreshRobot(); refreshView(); if (cfg && cfg.has_graph) loadGraph(); });
+setInterval(poll, 1000);
+setInterval(refreshView, 500);
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "archscope"
+version = "0.1.0"
+description = "See inside any PyTorch model, and watch a robot policy built on it act in a simulator."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "pillow>=9"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.1"]
+hf = ["torch>=2.1", "transformers>=4.45"]
+dev = ["pytest>=7", "torch>=2.1"]
+
+[project.scripts]
+archscope = "archscope.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["archscope*"]
+
+[tool.setuptools.package-data]
+"archscope.web" = ["page.html"]
