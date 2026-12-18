@@ -112,7 +112,8 @@ class FakeStation(Station):
 
     def set_view(self, eye: list[float], target: list[float]) -> None:
         self.view_center = np.asarray(target[:2], np.float64)
-        self.view_scale = float(np.clip(1.2 / max(np.linalg.norm(np.subtract(eye, target)), 0.2), 0.4, 4.0))
+        distance = max(float(np.linalg.norm(np.subtract(eye, target))), 0.2)
+        self.view_scale = float(np.clip(1.2 / distance, 0.4, 4.0))
 
     def _advance(self, knot: np.ndarray) -> None:
         self.joints = np.asarray(knot, np.float64).copy()

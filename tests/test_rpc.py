@@ -86,6 +86,12 @@ class RpcTest(unittest.TestCase):
             with self.assertRaises((ConnectionError, OSError)):
                 rpc.receive(sock)
 
+    def test_an_oversized_first_frame_is_refused_before_it_is_read(self):
+        with socket.create_connection(("127.0.0.1", self.port)) as sock:
+            sock.sendall(rpc._LENGTH.pack(1 << 40))
+            with self.assertRaises((ConnectionError, OSError)):
+                rpc.receive(sock)
+
     def test_clients_are_independent(self):
         a, b = rpc.Proxy(self.port, "a"), rpc.Proxy(self.port, "b")
         self.assertEqual(a.call("echo", n=1), {"n": 1})

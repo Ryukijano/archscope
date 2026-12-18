@@ -150,10 +150,30 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.request("/../pyproject.toml")[0], 404)
 
     def test_status_codes_say_whose_fault_it_is(self):
-        self.assertEqual(self.json("/api/run", {"prompt": " "})[0], 409)
+        self.assertEqual(self.json("/api/run", {"prompt": " "})[0], 400)
         self.assertEqual(self.json("/api/jog", {"arm": "middle", "delta": [0.01, 0, 0]})[0], 400)
+        self.assertEqual(self.json("/api/jog", {"arm": "left", "delta": [0.01, 0]})[0], 400)
+        self.assertEqual(self.json("/api/body", {"name": "anvil", "pos": [0, 0, 0]})[0], 400)
+        self.assertEqual(self.json("/api/activations?seq=x")[0], 400)
         self.assertEqual(self.json("/api/activations?seq=99")[0], 404)
         self.assertEqual(self.json("/api/nothing", {})[0], 404)
+
+    def test_an_unknown_object_is_a_400_and_a_failing_station_a_503(self):
+        station = self.app.robot.station
+        self.assertEqual(self.json("/api/body", {"name": "anvil", "pos": [0, 0, 0]})[0], 400)
+
+        def failing():
+            raise rpc.RemoteError("station.bodies: RuntimeError: physics view lost")
+
+        station.bodies = failing
+        self.assertEqual(self.json("/api/body", {"name": "anvil", "pos": [0, 0, 0]})[0], 503)
+
+    def test_a_bug_is_a_500_not_a_400(self):
+        def broken(*args, **kwargs):
+            raise KeyError("left")
+
+        self.app.robot.embodiment.poses = broken
+        self.assertEqual(self.json("/api/robot")[0], 500)
 
     def test_manual_control_is_refused_while_the_policy_drives(self):
         self.json("/api/run", {"prompt": "push", "chunks": 200})

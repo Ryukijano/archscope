@@ -12,7 +12,8 @@ import numpy as np
 from archscope.robot.interfaces import Embodiment, PolicyService, Station, check_compatible
 from archscope.robot.loop import Driver, save
 from archscope.robot.types import PolicySpec
-from archscope.web.episode import ConflictError, Episode
+from archscope.web.episode import Episode
+from archscope.web.errors import BadRequestError, ConflictError
 
 SIM_STEP_LIMITS = (0.03, 5.0)
 JOG_LIMIT_M = 0.1
@@ -110,6 +111,10 @@ class App:
         robot = self._require_idle_robot()
         if not robot.embodiment.can_jog:
             raise ConflictError("this robot adapter does not support jogging")
+        if arm not in robot.embodiment.arms:
+            raise BadRequestError(f"unknown arm {arm!r}; arms: {list(robot.embodiment.arms)}")
+        if grip is not None and not 0.0 <= grip <= 1.0:
+            raise BadRequestError("grip must be between 0 (closed) and 1 (open)")
         joints = robot.station.state().joints
         knots = robot.embodiment.jog(
             joints, arm, np.clip(np.asarray(delta, np.float64), -JOG_LIMIT_M, JOG_LIMIT_M), grip
@@ -142,7 +147,11 @@ class App:
         self._require_robot().station.set_view(eye, target)
 
     def move_body(self, name: str, pos: list[float]) -> None:
-        self._require_idle_robot().station.set_body(name, pos)
+        station = self._require_idle_robot().station
+        names = [b.name for b in station.bodies()]
+        if name not in names:
+            raise BadRequestError(f"no object named {name!r}; objects: {names}")
+        station.set_body(name, pos)
 
     def shuffle(self, seed: int | None) -> list[Any]:
         """Scatter the loose objects over the area they already occupy, at least 10 cm apart, then let them settle."""

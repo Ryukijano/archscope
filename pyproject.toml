@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.24", "pillow>=9"]
 [project.optional-dependencies]
 torch = ["torch>=2.1"]
 hf = ["torch>=2.1", "transformers>=4.45"]
-dev = ["torch>=2.1", "ruff>=0.6", "mypy>=1.10"]
+dev = ["torch>=2.1", "ruff==0.17.8", "mypy==2.5.0"]
 
 [project.scripts]
 archscope = "archscope.cli:main"

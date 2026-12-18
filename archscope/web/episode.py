@@ -9,9 +9,7 @@ import traceback
 from collections.abc import Callable
 from typing import Any
 
-
-class ConflictError(Exception):
-    """The request is valid but not allowed in the current state (shown to the user as HTTP 409)."""
+from archscope.web.errors import ConflictError
 
 
 class Status(str, enum.Enum):

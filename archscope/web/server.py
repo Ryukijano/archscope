@@ -16,7 +16,7 @@ import numpy as np
 
 from archscope.rpc import RemoteError
 from archscope.web.app import App
-from archscope.web.episode import ConflictError
+from archscope.web.errors import BadRequestError, ConflictError, NotFoundError
 
 STATIC = Path(__file__).with_name("static")
 MAX_BODY = 1 << 20
@@ -26,10 +26,6 @@ MAX_BODY = 1 << 20
 class Raw:
     body: bytes
     content_type: str
-
-
-class NotFoundError(Exception):
-    pass
 
 
 def _json_default(value: Any) -> Any:
@@ -42,11 +38,35 @@ def _json_default(value: Any) -> Any:
     raise TypeError(f"{type(value).__name__} is not JSON serializable")
 
 
+def _number(params: dict[str, Any], key: str, default: float | None = None) -> float:
+    value = params.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise BadRequestError(f"{key} must be a number")
+    return float(value)
+
+
+def _vector(params: dict[str, Any], key: str, length: int = 3) -> list[float]:
+    value = params.get(key)
+    if not isinstance(value, list) or len(value) != length or not all(isinstance(v, (int, float)) for v in value):
+        raise BadRequestError(f"{key} must be a list of {length} numbers")
+    return [float(v) for v in value]
+
+
+def _text(params: dict[str, Any], key: str) -> str:
+    value = params.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise BadRequestError(f"{key} must be a non-empty string")
+    return value.strip()
+
+
 def routes(app: App) -> dict[tuple[str, str], Callable[[dict[str, Any]], Any]]:
-    """(method, path) -> handler(params). GET params come from the query string, POST params from the JSON body."""
+    """(method, path) -> handler(params). Parameters are checked here, where the request enters."""
 
     def activations(q: dict[str, Any]) -> Any:
-        seq = int(q.get("seq", -1))
+        try:
+            seq = int(q.get("seq", ""))
+        except ValueError:
+            raise BadRequestError("seq must be an integer") from None
         if seq not in app.activations:
             raise NotFoundError(f"no activations for step {seq}")
         return app.activations[seq]
@@ -57,18 +77,27 @@ def routes(app: App) -> dict[tuple[str, str], Callable[[dict[str, Any]], Any]]:
         return app.graph
 
     def run(b: dict[str, Any]) -> Any:
-        prompt = str(b.get("prompt") or "").strip()
-        if not prompt:
-            raise ConflictError("type a task first")
-        return app.run(prompt, int(np.clip(int(b.get("chunks", 20)), 1, 500)), reset=bool(b.get("reset", True)))
+        chunks = int(np.clip(_number(b, "chunks", 20), 1, 500))
+        return app.run(_text(b, "prompt"), chunks, reset=bool(b.get("reset", True)))
 
-    def body_move(b: dict[str, Any]) -> Any:
-        app.move_body(str(b["name"]), [float(v) for v in b["pos"]])
+    def jog(b: dict[str, Any]) -> Any:
+        grip = None if b.get("grip") is None else _number(b, "grip")
+        delta = _vector(b, "delta") if "delta" in b else [0.0, 0.0, 0.0]
+        return app.jog(_text(b, "arm"), delta, grip)
+
+    def move_body(b: dict[str, Any]) -> Any:
+        app.move_body(_text(b, "name"), _vector(b, "pos"))
         return {}
 
     def camera(b: dict[str, Any]) -> Any:
-        app.set_camera([float(v) for v in b["eye"]], [float(v) for v in b["target"]])
+        app.set_camera(_vector(b, "eye"), _vector(b, "target"))
         return {}
+
+    def shuffle(b: dict[str, Any]) -> Any:
+        seed = b.get("seed")
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
+            raise BadRequestError("seed must be an integer")
+        return app.shuffle(seed)
 
     return {
         ("GET", "/api/config"): lambda q: app.config(),
@@ -82,11 +111,11 @@ def routes(app: App) -> dict[tuple[str, str], Callable[[dict[str, Any]], Any]]:
         ("POST", "/api/stop"): lambda b: app.stop(),
         ("POST", "/api/camera"): camera,
         ("POST", "/api/sim/reset"): lambda b: app.reset_scene(),
-        ("POST", "/api/sim/step"): lambda b: app.advance(float(b.get("seconds", 0.5))),
+        ("POST", "/api/sim/step"): lambda b: app.advance(_number(b, "seconds", 0.5)),
         ("POST", "/api/sim/free_run"): lambda b: app.set_free_run(bool(b.get("on"))),
-        ("POST", "/api/jog"): lambda b: app.jog(str(b.get("arm")), b.get("delta") or [0.0, 0.0, 0.0], b.get("grip")),
-        ("POST", "/api/body"): body_move,
-        ("POST", "/api/shuffle"): lambda b: app.shuffle(b.get("seed")),
+        ("POST", "/api/jog"): jog,
+        ("POST", "/api/body"): move_body,
+        ("POST", "/api/shuffle"): shuffle,
     }
 
 
@@ -125,12 +154,12 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._send(200, self._file(path))
                 else:
                     raise NotFoundError(path)
+            except BadRequestError as exc:
+                self._send(400, {"error": str(exc)})
             except NotFoundError as exc:
                 self._send(404, {"error": f"not found: {exc}"})
             except ConflictError as exc:
                 self._send(409, {"error": str(exc)})
-            except (KeyError, TypeError, ValueError) as exc:
-                self._send(400, {"error": f"{type(exc).__name__}: {exc}"})
             except (RemoteError, OSError) as exc:
                 self._send(503, {"error": f"{type(exc).__name__}: {exc}"})
             except Exception as exc:

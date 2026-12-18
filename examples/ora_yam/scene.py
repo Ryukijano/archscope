@@ -246,7 +246,7 @@ def add_view_camera() -> None:
         _log(f"viewport camera skipped: {exc}")
 
 
-class Station:
+class YamArticulations:
     """The running scene: joint state in and out in Ora's 14-D convention, three camera frames."""
 
     def __init__(self, world, articulation_paths: list[str], camera_paths: dict[str, str], drives: dict[str, dict]):
@@ -332,7 +332,7 @@ def build(seed: int = 0):
     add_lights(stage)
     cams = add_cameras(stage, by_name, seed)
     world = World(stage_units_in_meters=1.0, physics_dt=PHYSICS_DT, rendering_dt=CONTROL_DT)
-    return world, Station(world, arms, cams, mjcf_drives(scene_xml(seed)))
+    return world, YamArticulations(world, arms, cams, mjcf_drives(scene_xml(seed)))
 
 
 class Scene:

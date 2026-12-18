@@ -5,6 +5,7 @@
 #   ./run.sh station    # Isaac Sim station            (ISAAC_PYTHON)
 #   ./run.sh policy     # Ora on the GPU               (ORA_POLICY_PYTHON)
 #   ./run.sh app        # the web app + YAM kinematics (ORA_SIM_PYTHON)
+#   ./run.sh parity     # the same gripper move in MuJoCo and in Isaac, compared
 #
 # Paths and ports come from local.env next to this script (copy local.env.example).
 set -euo pipefail
@@ -20,6 +21,10 @@ case "${1:-}" in
     shift
     cd "$HERE"
     PYTHONPATH="$HERE:$ORA_ROOT:$ORA_ROOT/serving/sglang" MUJOCO_GL="${MUJOCO_GL:-egl}" exec "$ORA_SIM_PYTHON" export_seed.py "$@" ;;
+  parity)
+    shift
+    cd "$HERE"
+    PYTHONPATH="$HERE:$ROOT:$ORA_ROOT:$ORA_ROOT/serving/sglang" exec "$ORA_SIM_PYTHON" parity.py --port "$STATION_PORT" "$@" ;;
   station)
     shift
     : "${ISAAC_PYTHON:?set ISAAC_PYTHON in local.env (a Python with isaacsim)}"
@@ -40,5 +45,5 @@ case "${1:-}" in
       --station-port "$STATION_PORT" --policy-port "$POLICY_PORT" --host "$APP_HOST" --port "$APP_PORT" \
       --runs "${RUNS_DIR:-$HERE/runs}" "${stream[@]}" "$@" ;;
   *)
-    sed -n '2,9p' "$0"; exit 2 ;;
+    sed -n '2,10p' "$0"; exit 2 ;;
 esac

@@ -9,6 +9,7 @@
 | `scene.py`, `conventions.py` | The Isaac scene, imported from abc_sim's MJCF. Physics drives, gravity compensation and camera lenses all match MuJoCo. |
 | `export_seed.py` | Exports one abc_sim reset (scene, cameras, object poses, home pose) for Isaac to load. |
 | `run.sh` | Starts the three processes, each in its own environment. |
+| `parity.py` | Sends the same gripper move to MuJoCo and to Isaac and compares the results (`./run.sh parity`). |
 
 ## Setup
 
@@ -30,5 +31,5 @@
 - **The first turn** is usually a written plan. It names a bottle with a bounding box and picks an arm, and takes 20–35 s.
 - **Action turns** take 5–10 s each without the fast DeltaNet kernels.
 - **The world pauses while Ora thinks.**
-- **Matching MuJoCo:** scripted moves in Isaac matched abc_sim to within about 0.3 cm per axis over a 4 cm move. This was measured before the move into this package.
+- **Matching MuJoCo:** `./run.sh parity` sends the same gripper move to abc_sim and to Isaac. For a 5 cm move of the left gripper along x, MuJoCo moved it (4.35, −0.49, −0.01) cm and Isaac (4.30, −0.53, 0.25) cm. Both fall short of 5 cm because Ora's motion planner does, not because of the simulator.
 - **Task success in Isaac has not been measured.** Bottle materials and lighting differ from Ora's training simulator.

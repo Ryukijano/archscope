@@ -30,6 +30,8 @@ import numpy as np
 
 KEY_ENV = "ARCHSCOPE_KEY_FILE"
 _LENGTH = struct.Struct("!Q")
+MAX_FRAME_BYTES = 256 << 20  # several camera frames of a step fit many times over
+HELLO_BYTES = 4096  # the first frame carries only the token
 
 
 class RemoteError(Exception):
@@ -104,10 +106,16 @@ def _read_exactly(sock: socket.socket, n: int) -> bytes:
     return b"".join(chunks)
 
 
-def receive(sock: socket.socket) -> Any:
+def receive(sock: socket.socket, limit: int = MAX_FRAME_BYTES) -> Any:
+    """One frame; a frame larger than ``limit`` bytes is refused before it is read."""
     (length,) = _LENGTH.unpack(_read_exactly(sock, _LENGTH.size))
+    if length > limit:
+        raise ValueError(f"frame header of {length} bytes exceeds {limit}")
     header = json.loads(_read_exactly(sock, length))
-    buffers = [_read_exactly(sock, n) for n in header["buffers"]]
+    sizes = header["buffers"]
+    if not all(isinstance(n, int) and n >= 0 for n in sizes) or length + sum(sizes) > limit:
+        raise ValueError(f"frame exceeds {limit} bytes")
+    buffers = [_read_exactly(sock, n) for n in sizes]
     return _restore(header["body"], buffers)
 
 
@@ -153,7 +161,7 @@ def _answer(target: object, methods: frozenset[str], message: dict) -> dict:
 
 def _authenticate(sock: socket.socket) -> bool:
     try:
-        hello = receive(sock)
+        hello = receive(sock, HELLO_BYTES)
         return isinstance(hello, dict) and hmac.compare_digest(str(hello.get("token", "")), token().hex())
     except (OSError, ValueError):
         return False
