@@ -17,14 +17,28 @@ archscope does two jobs:
 
 Nothing in the app is specific to one model or robot. A **policy adapter** says what the model needs and emits. A **robot adapter** turns its actions into joint targets. The app checks that the two fit before it runs anything.
 
-## Install
+## Quick start
+
+Pick whichever suits you. None of these needs a GPU.
+
+**In the browser.** The [Hugging Face Space](https://huggingface.co/spaces/Ryukijano/archscope) runs Ora on ZeroGPU and shows the architecture of any model.
+
+**With Docker:**
 
 ```bash
-pip install -e .            # the app: numpy + Pillow only
-pip install -e ".[hf]"      # + torch and transformers, for model summaries
+docker build -t archscope https://github.com/Ryukijano/archscope.git
+docker run --rm -p 8798:8798 archscope        # then open http://localhost:8798/
 ```
 
-Newer architectures need a transformers version that knows them. Qwen3.5, for example, needs transformers 5.x.
+**With pip** (Python 3.10 or newer):
+
+```bash
+pip install "archscope[hf] @ git+https://github.com/Ryukijano/archscope"
+archscope demo --open                         # the app on a built-in robot drawn in numpy
+archscope summary Qwen/Qwen3.5-9B --html qwen.html   # a model's structure, as a table and a file you can share
+```
+
+For the app alone, `pip install "archscope @ git+..."` installs only numpy and Pillow. Model summaries need torch and transformers, which `[hf]` adds. Newer architectures need a transformers version that knows them; Qwen3.5, for example, needs transformers 5.x.
 
 ## 1. Summarize any model
 
@@ -49,7 +63,7 @@ lm_head             Linear                             head         1.02B
 total 9,409,813,744 parameters in 792 modules
 ```
 
-The model is built on PyTorch's meta device, so only `config.json` is fetched. If one layer in a stack differs from the pattern, the summary says which one instead of hiding it. `archscope view <model>` opens the same structure as a clickable page.
+The model is built on PyTorch's meta device, so only `config.json` is fetched. If one layer in a stack differs from the pattern, the summary says which one instead of hiding it. `--html file.html` also writes the clickable architecture view as a single file that opens in any browser, with no server. `archscope view <model> --open` serves the same view.
 
 For a module you already have:
 
@@ -108,9 +122,13 @@ A **robot adapter** (`Embodiment` in [`archscope/robot/interfaces.py`](archscope
 - Ora's written plan, with the objects it names boxed on the camera frames
 - its five action tokens
 - the decoded gripper paths
-- all 766 modules' activations
+- every module's activations
 
-See [its README](examples/ora_yam/README.md).
+Once it is set up, `./run.sh up` starts the simulator, the model and the app together. See [its README](examples/ora_yam/README.md).
+
+## 5. The Hugging Face Space
+
+[`space/`](space/) is the ZeroGPU Space. `python space/build.py` assembles it in `dist/space` with this package and the Ora adapter. Run `python app.py` there to try it on your own GPU before uploading.
 
 ## Security
 

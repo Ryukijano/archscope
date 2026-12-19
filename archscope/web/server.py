@@ -191,7 +191,12 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(app: App, host: str = "127.0.0.1", port: int = 8798) -> None:
+def serve(app: App, host: str = "127.0.0.1", port: int = 8798, open_browser: bool = False) -> None:
     server = ThreadingHTTPServer((host, port), make_handler(app))
-    print(f"[archscope] http://{host}:{server.server_address[1]}/", flush=True)
+    url = f"http://{'localhost' if host in ('0.0.0.0', '::') else host}:{server.server_address[1]}/"
+    print(f"[archscope] {url}", flush=True)
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(url)
     server.serve_forever()

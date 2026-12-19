@@ -89,6 +89,7 @@ class TurnProtocol:
             [self.task_done] if self.task_done is not None else []
         )
         self.first = torch.tensor(first)
+        self.first_by_kind = {"action": self.slots[0], "text": torch.tensor([self.think])}
 
     def route(self, first_token: int) -> str:
         if first_token in self.slot0:
@@ -103,14 +104,14 @@ class TurnProtocol:
 class _Constrain:
     """LogitsProcessor: mask everything but the legal tokens for this position of the turn."""
 
-    def __init__(self, protocol: TurnProtocol, prompt_len: int) -> None:
-        self.p, self.prompt_len = protocol, prompt_len
+    def __init__(self, protocol: TurnProtocol, prompt_len: int, first: torch.Tensor) -> None:
+        self.p, self.prompt_len, self.first = protocol, prompt_len, first
 
     def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor) -> torch.FloatTensor:
         n = input_ids.shape[1] - self.prompt_len
         allowed = None
         if n == 0:
-            allowed = self.p.first
+            allowed = self.first
         elif int(input_ids[0, self.prompt_len]) in self.p.slot0 and n < len(self.p.slots):
             allowed = self.p.slots[n]
         if allowed is None:
@@ -241,10 +242,12 @@ class OraPolicy(Policy):
         }
 
     @torch.inference_mode()
-    def act(self, images, state, prompt) -> Turn:
+    def act(self, images, state, prompt, kind: str | None = None) -> Turn:
+        """One turn. ``kind`` ("action" or "text") forces the turn type; by default Ora chooses."""
         from ora.data.types import Message, TextContent
         from transformers import LogitsProcessorList, StoppingCriteriaList
 
+        first = self.protocol.first if kind is None else self.protocol.first_by_kind[kind]
         started = time.perf_counter()
         model_input, prompt_len, user = self.prepare(images, state, prompt)
         prepared = time.perf_counter()
@@ -252,7 +255,7 @@ class OraPolicy(Policy):
             **model_input,
             max_new_tokens=MAX_TEXT_TOKENS,
             do_sample=False,
-            logits_processor=LogitsProcessorList([_Constrain(self.protocol, prompt_len)]),
+            logits_processor=LogitsProcessorList([_Constrain(self.protocol, prompt_len, first)]),
             stopping_criteria=StoppingCriteriaList([_Stop(self.protocol, prompt_len)]),
         )
         generated = time.perf_counter()

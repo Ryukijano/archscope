@@ -41,7 +41,8 @@ function describe(config) {
 
 async function main() {
   const config = await loadConfig();
-  const architecture = config.has_graph ? await createArchitecture() : null;
+  const source = { graph: () => getJSON("/api/graph"), activations: (seq) => getJSON(`/api/activations?seq=${seq}`) };
+  const architecture = config.has_graph ? await createArchitecture(source) : null;
   if (!config.station || !config.policy) {
     $("subtitle").textContent = "the structure of the model, read from the module itself";
     return;

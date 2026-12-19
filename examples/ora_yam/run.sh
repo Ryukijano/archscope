@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Ora driving two YAM arms in Isaac Sim, explained by archscope. Three processes, three Python environments:
 #
+#   ./run.sh up         # all three below, in the background; Ctrl-C stops them
 #   ./run.sh export     # once: export the scene from Ora's MuJoCo simulator (abc_sim)
 #   ./run.sh station    # Isaac Sim station            (ISAAC_PYTHON)
 #   ./run.sh policy     # Ora on the GPU               (ORA_POLICY_PYTHON)
@@ -16,7 +17,30 @@ if [ -f "$HERE/local.env" ]; then set -a; source "$HERE/local.env"; set +a; fi
 ORA_SIM_PYTHON="${ORA_SIM_PYTHON:-$ORA_ROOT/envs/abc-sim/.venv/bin/python}"
 STATION_PORT="${STATION_PORT:-8796}" POLICY_PORT="${POLICY_PORT:-8797}" APP_PORT="${APP_PORT:-8798}" APP_HOST="${APP_HOST:-127.0.0.1}"
 
+wait_for_port() {  # name port pid log
+  until (exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null; do
+    if ! kill -0 "$3" 2>/dev/null; then echo "$1 exited; see $4" >&2; return 1; fi
+    sleep 2
+  done
+  echo "$1 ready on port $2"
+}
+
 case "${1:-}" in
+  up)
+    shift
+    logs="${RUNS_DIR:-$HERE/runs}/logs"
+    mkdir -p "$logs"
+    pids=()
+    trap 'kill "${pids[@]}" 2>/dev/null; wait' EXIT
+    "$0" station > "$logs/station.log" 2>&1 & pids+=($!)
+    "$0" policy > "$logs/policy.log" 2>&1 & pids+=($!)
+    wait_for_port station "$STATION_PORT" "${pids[0]}" "$logs/station.log"
+    wait_for_port policy "$POLICY_PORT" "${pids[1]}" "$logs/policy.log"
+    "$0" app "$@" > "$logs/app.log" 2>&1 & pids+=($!)
+    wait_for_port app "$APP_PORT" "${pids[2]}" "$logs/app.log"
+    echo "open http://localhost:$APP_PORT/  (logs in $logs; Ctrl-C stops everything)"
+    wait -n "${pids[@]}"
+    echo "a process exited; stopping the rest" >&2 ;;
   export)
     shift
     cd "$HERE"
@@ -45,5 +69,5 @@ case "${1:-}" in
       --station-port "$STATION_PORT" --policy-port "$POLICY_PORT" --host "$APP_HOST" --port "$APP_PORT" \
       --runs "${RUNS_DIR:-$HERE/runs}" "${stream[@]}" "$@" ;;
   *)
-    sed -n '2,10p' "$0"; exit 2 ;;
+    sed -n '2,11p' "$0"; exit 2 ;;
 esac

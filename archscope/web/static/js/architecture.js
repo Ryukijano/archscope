@@ -1,5 +1,5 @@
 // The model's structure in execution order, with repeated stacks folded and per-step activation heat.
-import { $, esc, formatCount, getJSON } from "./api.js";
+import { $, esc, formatCount } from "./api.js";
 
 const KIND_COLORS = {
   attention: "#c99a2e", recurrent: "#2f6f9f", mlp: "#7a9a4a", norm: "#9a8f7a", embedding: "#8a5fa8", vision: "#3d8a6e",
@@ -9,8 +9,9 @@ const UNCALLED = 1e9;
 const kindColor = (kind) => KIND_COLORS[kind] || "#999";
 const shape = (s) => (s ? `[${s.join("×")}]` : "–");
 
-export async function createArchitecture() {
-  const graph = await getJSON("/api/graph");
+// source: { graph(): Promise<graph>, activations(seq): Promise<activations> }, over HTTP or from embedded data
+export async function createArchitecture(source) {
+  const graph = await source.graph();
   const nodes = graph.nodes;
   const groups = Object.fromEntries(graph.groups.map((g) => [g.container, g]));
   let activations = null, activationSeq = null, inspected = null;
@@ -110,7 +111,7 @@ export async function createArchitecture() {
   return {
     async showStep(seq) {
       if (activationSeq === seq) return;
-      try { activations = await getJSON(`/api/activations?seq=${seq}`); } catch { return; }
+      try { activations = await source.activations(seq); } catch { return; }
       activationSeq = seq;
       $("heat-hint").textContent = `Colour: how strongly each module responded on step ${seq} (peak RMS of its output, log scale, relative to its neighbours).`;
       render();

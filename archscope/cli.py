@@ -18,6 +18,7 @@ def _web_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 lets other machines connect")
     parser.add_argument("--port", type=int, default=8798)
     parser.add_argument("--runs", type=Path, default=Path("runs"), help="where episodes are saved")
+    parser.add_argument("--open", action="store_true", help="open the page in a browser")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -28,6 +29,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("model", help="Hugging Face model id or local folder")
     p.add_argument("--depth", type=int, default=3)
     p.add_argument("--trust-remote-code", action="store_true")
+    p.add_argument("--html", type=Path, help="also write the interactive architecture view to this file")
 
     p = commands.add_parser("view", help="a model's structure as a web page")
     p.add_argument("model")
@@ -64,6 +66,13 @@ def _summary(args: argparse.Namespace) -> None:
     except (ImportError, OSError, ValueError) as exc:
         sys.exit(f"could not build {args.model}: {str(exc).strip().splitlines()[0]}")
     print(summary(model, args.depth))
+    if args.html:
+        from archscope.export import standalone_html
+        from archscope.graph import graph_payload
+        from archscope.tree import build_tree
+
+        args.html.write_text(standalone_html(graph_payload(args.model, build_tree(model))))
+        print(f"wrote {args.html}")
 
 
 def _view(args: argparse.Namespace) -> None:
@@ -74,7 +83,7 @@ def _view(args: argparse.Namespace) -> None:
     from archscope.web.server import serve
 
     graph = graph_payload(args.model, build_tree(build_meta(args.model, args.trust_remote_code)))
-    serve(App(graph=graph, runs=args.runs), args.host, args.port)
+    serve(App(graph=graph, runs=args.runs), args.host, args.port, args.open)
 
 
 def _app(station, policy, embodiment_spec: str | None, args: argparse.Namespace, stream_url: str | None = None) -> None:
@@ -88,7 +97,7 @@ def _app(station, policy, embodiment_spec: str | None, args: argparse.Namespace,
         sys.exit("the station names no robot adapter; pass --embodiment module:Class")
     robot = ConnectedRobot(station, load_object(spec)(info))
     app = App(robot, ConnectedPolicy(policy, policy.info()), policy.graph(), args.runs, stream_url)
-    serve(app, args.host, args.port)
+    serve(app, args.host, args.port, args.open)
 
 
 def main(argv: list[str] | None = None) -> None:

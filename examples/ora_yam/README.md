@@ -21,6 +21,12 @@
 
 ```bash
 ./run.sh export    # once: writes assets/abc_bottles_seed0.{xml,json}
+./run.sh up        # starts the three below, waits until each is ready; Ctrl-C stops them all
+```
+
+`./run.sh up` starts the three processes in the background, writes their logs to `runs/logs/` and prints the page address. To run them one at a time instead:
+
+```bash
 ./run.sh station   # Isaac Sim, lock-step, port 8796
 ./run.sh policy    # Ora, about 19 GB of GPU memory, port 8797 (about 2 minutes to load)
 ./run.sh app       # http://127.0.0.1:8798/
