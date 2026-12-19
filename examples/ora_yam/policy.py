@@ -38,12 +38,17 @@ from archscope.robot.interfaces import Policy
 from archscope.robot.types import Box, Camera, Path2D, PolicySpec, Turn
 
 
+CHECKPOINT_REPO = "Amazon-FAR/Ora-BF16"
+CHECKPOINT_REVISION = "88b958391af7f29bcbbd166727d104d45391b713"  # the revision Ora's code pins as of c7198cb
+
+
 def checkpoint() -> Path:
+    """``ORA_CHECKPOINT`` (a local folder), else the pinned Hub revision (``ORA_REVISION`` overrides the pin)."""
     if os.environ.get("ORA_CHECKPOINT"):
         return Path(os.environ["ORA_CHECKPOINT"])
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download("Amazon-FAR/Ora-BF16"))
+    return Path(snapshot_download(CHECKPOINT_REPO, revision=os.environ.get("ORA_REVISION", CHECKPOINT_REVISION)))
 
 
 EMBODIMENT = "xdof_bimanual_chunk_rel_eef_rot6d_measured_anchor"  # scripts/export/serve_trt.sh

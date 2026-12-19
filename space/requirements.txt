@@ -2,6 +2,6 @@ torch==2.12.1
 torchvision==0.27.1
 transformers>=5.14.1,<5.15
 flash-linear-attention==0.6.2
-ora @ git+https://github.com/amazon-far/Ora.git@a5a61e684e6cfc5e9ae503f6fc1ee1f8a7e2f3da
+ora @ git+https://github.com/amazon-far/Ora.git@c7198cb8c6ff0d595ae7601c99a8643bfa03511e
 numpy
 pillow
