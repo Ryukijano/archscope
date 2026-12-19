@@ -37,7 +37,6 @@ from PIL import Image
 from archscope.robot.interfaces import Policy
 from archscope.robot.types import Box, Camera, Path2D, PolicySpec, Turn
 
-
 CHECKPOINT_REPO = "Amazon-FAR/Ora-BF16"
 CHECKPOINT_REVISION = "88b958391af7f29bcbbd166727d104d45391b713"  # the revision Ora's code pins as of c7198cb
 
