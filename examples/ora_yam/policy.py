@@ -42,12 +42,18 @@ CHECKPOINT_REVISION = "88b958391af7f29bcbbd166727d104d45391b713"  # the revision
 
 
 def checkpoint() -> Path:
-    """``ORA_CHECKPOINT`` (a local folder), else the pinned Hub revision (``ORA_REVISION`` overrides the pin)."""
+    """``ORA_CHECKPOINT`` (a local folder), else the pinned Hub revision (``ORA_REVISION`` overrides the pin).
+
+    The download goes to a plain folder, not the Hub cache: the cache links files to shared blobs, and Ora
+    refuses a symlinked action tokenizer.
+    """
     if os.environ.get("ORA_CHECKPOINT"):
         return Path(os.environ["ORA_CHECKPOINT"])
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(CHECKPOINT_REPO, revision=os.environ.get("ORA_REVISION", CHECKPOINT_REVISION)))
+    revision = os.environ.get("ORA_REVISION", CHECKPOINT_REVISION)
+    folder = Path.home() / ".cache" / "archscope" / f"Ora-BF16-{revision[:12]}"
+    return Path(snapshot_download(CHECKPOINT_REPO, revision=revision, local_dir=folder))
 
 
 EMBODIMENT = "xdof_bimanual_chunk_rel_eef_rot6d_measured_anchor"  # scripts/export/serve_trt.sh
