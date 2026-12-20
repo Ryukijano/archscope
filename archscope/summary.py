@@ -19,18 +19,22 @@ def build_meta(model_id: str, trust_remote_code: bool = False):
     # The class the checkpoint was saved from comes first: a generic Auto head can pick a
     # different variant (Whisper's causal-LM head is its decoder alone).
     named = [arch for arch in getattr(config, "architectures", None) or () if hasattr(transformers, arch)]
+    first_error: Exception | None = None
     with torch.device("meta"):
-        for name in (*named, "AutoModelForImageTextToText", "AutoModelForCausalLM", "AutoModel"):
-            cls = getattr(transformers, name, None)
-            if cls is None:
+        for name in named:
+            try:
+                return getattr(transformers, name)(config)
+            except Exception as exc:  # any failure here falls back to the Auto classes below
+                first_error = first_error or exc
+        for name in ("AutoModelForImageTextToText", "AutoModelForCausalLM", "AutoModel"):
+            auto = getattr(transformers, name, None)
+            if auto is None:
                 continue
             try:
-                if name.startswith("Auto"):
-                    return cls.from_config(config, trust_remote_code=trust_remote_code)
-                return cls(config)
-            except (ValueError, KeyError):
-                continue
-    raise ValueError(f"no Auto class builds {model_id}")
+                return auto.from_config(config, trust_remote_code=trust_remote_code)
+            except (ValueError, KeyError) as exc:
+                first_error = first_error or exc
+    raise ValueError(f"no class builds {model_id}: {first_error}")
 
 
 def _fmt(n: int) -> str:
