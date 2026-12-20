@@ -17,14 +17,14 @@ short_description: See inside a robot policy while it decides
 
 Two tabs:
 
-- **Ora on ZeroGPU.** Give [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16) three camera frames and a task. It acts or writes a plan. You see what it pointed at, where it would move each gripper, and how strongly each of its modules responded.
-- **Any model's architecture.** Any Hugging Face model id, shown with its repeated layers folded. It runs on CPU and downloads no weights.
+- Ora on ZeroGPU: give [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16) three camera frames and a task. It acts or writes a plan. You see what it pointed at, where it would move each gripper, and how strongly each of its modules responded.
+- Any model's architecture: enter a Hugging Face model id to see its modules with repeated layers folded. It runs on CPU and downloads no weights.
 
 The full app, which drives a robot in a simulator and lets you take control, runs locally. See [github.com/Ryukijano/archscope](https://github.com/Ryukijano/archscope).
 
 ## Credits
 
-- **Ora:** [Ora](https://github.com/amazon-far/Ora) by Amazon FAR (Apache-2.0). The weights are [Amazon-FAR/Ora-BF16](https://huggingface.co/Amazon-FAR/Ora-BF16) at revision `88b95839`.
-- **Example frames:** these render Ora's `abc_sim` bottles scene, in Isaac Sim and in MuJoCo. They include:
+- Ora: [Ora](https://github.com/amazon-far/Ora) by Amazon FAR (Apache-2.0). The weights are [Amazon-FAR/Ora-BF16](https://huggingface.co/Amazon-FAR/Ora-BF16) at revision `88b95839`.
+- Example frames: these render Ora's `abc_sim` bottles scene, in Isaac Sim and in MuJoCo. They include:
   - the YAM arms from [i2rt](https://github.com/i2rt-robotics) (MIT);
   - bottles from the [RoboCasa](https://github.com/robocasa/robocasa) Objaverse pack. These are objects from [Objaverse 1.0](https://objaverse.allenai.org/objaverse-1.0), made by individual Sketchfab creators and licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

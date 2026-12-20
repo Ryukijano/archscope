@@ -1,5 +1,5 @@
-"""archscope: see inside any PyTorch model — its structure, repeated stacks, execution and live activations —
-and watch a robot policy built on it act in a simulator.
+"""archscope: see a PyTorch model's structure, repeated stacks, call order and activations, and watch a robot
+policy built on it act in a simulator.
 
 The app itself needs only numpy and Pillow; torch is imported when a model is inspected.
 """

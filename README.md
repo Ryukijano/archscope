@@ -2,35 +2,33 @@
 
 See inside a PyTorch model while a robot runs it.
 
-archscope does two jobs:
+![Ora driving two YAM arms in Isaac Sim, with its action tokens, planned gripper paths and timings for step 1](docs/ora-isaac.png)
 
-1. **`torch.summary`, but useful for modern models.** It folds repeated layers into patterns (`8 × [GatedDeltaNet ×3, Attention]`), labels each module by what it does (attention, recurrent, MLP, norm, vision…), and reads a 9B-parameter Hugging Face model in about 3 seconds without downloading its weights.
-2. **A local web app for robot policies.** You type a task, the policy drives a robot in a simulator, and each step shows:
-   - what the model saw
-   - what it wrote
-   - the action it chose and where the gripper went
-   - how strongly each layer fired
+archscope has two parts:
 
-   You can also take over: orbit the camera, jog the arms, move objects, then hand the scene back to the policy.
+1. A `torch.summary` for current models. It folds repeated layers into patterns such as `8 × [GatedDeltaNet ×3, Attention]`, labels each module by kind (attention, recurrent, MLP, norm, vision), and reads a 9B-parameter Hugging Face model in about 3 seconds without downloading its weights.
+2. A local web app for robot policies. You type a task and the policy drives a robot in a simulator. For each step the page shows the camera frames the model saw, the text it wrote, the action it chose, where each gripper went, and how strongly each module responded. You can also take over: orbit the camera, jog the arms, move objects, then hand the scene back to the policy.
 
-![archscope demo on the built-in fake robot](docs/demo.png)
-
-Nothing in the app is specific to one model or robot. A **policy adapter** says what the model needs and emits. A **robot adapter** turns its actions into joint targets. The app checks that the two fit before it runs anything.
+The app is not tied to one model or robot. A policy adapter declares what the model reads and emits, a robot adapter turns its actions into joint targets, and the app checks that the two match before it runs anything.
 
 ## Quick start
 
-Pick whichever suits you. None of these needs a GPU.
+None of these needs a GPU on your machine.
 
-**In the browser.** The [Hugging Face Space](https://huggingface.co/spaces/Ryukijano/archscope) runs Ora on ZeroGPU and shows the architecture of any model.
+### In the browser
 
-**With Docker:**
+The [Hugging Face Space](https://huggingface.co/spaces/Ryukijano/archscope) runs Ora on ZeroGPU and shows the architecture of any model.
+
+### With Docker
 
 ```bash
 docker build -t archscope https://github.com/Ryukijano/archscope.git
 docker run --rm -p 8798:8798 archscope        # then open http://localhost:8798/
 ```
 
-**With pip** (Python 3.10 or newer):
+### With pip
+
+Python 3.10 or newer:
 
 ```bash
 pip install "archscope[hf] @ git+https://github.com/Ryukijano/archscope"
@@ -40,7 +38,7 @@ archscope summary Qwen/Qwen3.5-9B --html qwen.html   # a model's structure, as a
 
 For the app alone, `pip install "archscope @ git+..."` installs only numpy and Pillow. Model summaries need torch and transformers, which `[hf]` adds. Newer architectures need a transformers version that knows them; Qwen3.5, for example, needs transformers 5.x.
 
-## 1. Summarize any model
+## 1. Summarize a model
 
 ```console
 $ archscope summary Qwen/Qwen3.5-9B --depth 2
@@ -63,7 +61,11 @@ lm_head             Linear                             head         1.02B
 total 9,409,813,744 parameters in 792 modules
 ```
 
-The model is built on PyTorch's meta device, so only `config.json` is fetched. If one layer in a stack differs from the pattern, the summary says which one instead of hiding it. `--html file.html` also writes the clickable architecture view as a single file that opens in any browser, with no server. `archscope view <model> --open` serves the same view.
+The model is built on PyTorch's meta device, so only `config.json` is fetched. Tied weights, such as an output head that shares the embedding matrix, are counted once. If one layer in a stack differs from the pattern, the summary says which one instead of hiding it. `--html file.html` also writes the clickable architecture view as a single file that opens in any browser, with no server. `archscope view <model> --open` serves the same view.
+
+The same structure in the browser, here for Ora during one step. Repeated stacks are drawn as rows of layers, the full-attention layers are drawn in gold, and the shade of each module shows its output RMS on that step:
+
+![The architecture view for Ora: embedding, 27 vision blocks, the patch merger, 32 language layers in eight groups of four, the final norm and the output head, with layer 16 open in the inspector](docs/architecture.png)
 
 For a module you already have:
 
@@ -78,7 +80,9 @@ print(archscope.summary(model))
 archscope demo                                          # http://127.0.0.1:8798/
 ```
 
-This runs two planar arms drawn with numpy, driven by an untrained conv+MLP policy. The motion is meaningless, but the architecture view, the per-step activations and the controls all work. Without torch installed it uses a scripted numpy policy instead, so everything but the architecture view still works. The page is up in about a second either way.
+This runs two planar arms drawn with numpy, driven by an untrained conv+MLP policy. The motion is meaningless, but the architecture view, the per-step activations and the controls all work. Without torch installed it uses a scripted numpy policy instead, and everything except the architecture view still works. The page is up in about a second either way.
+
+![The demo: two planar arms and three blocks drawn top-down, the step list, the action chunk plot and the manual controls](docs/demo.png)
 
 ## 3. Bring your own model
 
@@ -116,18 +120,17 @@ A **robot adapter** (`Embodiment` in [`archscope/robot/interfaces.py`](archscope
 
 ## 4. A real example: Ora on two YAM arms in Isaac Sim
 
-[`examples/ora_yam/`](examples/ora_yam/) runs [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), a 9.4B vision-language-action model, on a bimanual YAM station in Isaac Sim, using Ora's own kinematics. Each turn shows:
+[`examples/ora_yam/`](examples/ora_yam/) runs [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), a 9.4B vision-language-action model, on a bimanual YAM station in Isaac Sim, using Ora's own kinematics. Each turn shows Ora's written plan or its five action tokens, the decoded gripper paths, and every module's activations. When the plan names an object, the box Ora gave is drawn on the camera frame:
 
-- Ora's written plan, with the objects it names boxed on the camera frames
-- its five action tokens
-- the decoded gripper paths
-- every module's activations
+![The three camera frames Ora read on its first turn, with "brown bottle" boxed on the overhead camera](docs/ora-cameras.png)
 
 Once it is set up, `./run.sh up` starts the simulator, the model and the app together. See [its README](examples/ora_yam/README.md).
 
 ## 5. The Hugging Face Space
 
 [`space/`](space/) is the ZeroGPU Space. `python space/build.py` assembles it in `dist/space` with this package and the Ora adapter. Run `python app.py` there to try it on your own GPU before uploading.
+
+![The Space after an action turn: the three input frames, the action tokens and timings, and the planned gripper paths](docs/space.png)
 
 On ZeroGPU an action turn takes about 3 s and a written plan about 10 s. The first turn after the Space starts takes 40–60 s while the kernels compile, so it asks for 90 s of GPU time; later turns ask for 30 s (act) or 45 s (plan).
 
@@ -144,7 +147,7 @@ This is an early research tool.
 
 | Tested on | Details |
 |---|---|
-| Hardware | DGX Spark (aarch64, GB10) |
+| Hardware | DGX Spark (aarch64, GB10); Hugging Face ZeroGPU for the Space |
 | Simulator | Isaac Sim 6.2 |
 | Summaries | Qwen3.5-9B, Ora, SmolVLM2, Whisper, BERT, DINOv3; DETR needs `pip install timm` |
 | CI | Unit tests, lint, types, and a demo episode with and without torch, on Python 3.10 and 3.12 (Linux x86) |
@@ -152,7 +155,8 @@ This is an early research tool.
 Known gaps:
 
 - The Isaac example needs an RTX GPU and about 20 GB of GPU memory for Ora.
-- Ora runs slowly without the `flash-linear-attention` and `causal-conv1d` kernels: 5–10 s per action turn on GB10.
+- Ora runs slowly without the `flash-linear-attention` kernels: 5–10 s per action turn on GB10, against 0.5 s of generation on ZeroGPU with them.
+- Whether Ora completes its task in Isaac has not been measured.
 
 ## License
 

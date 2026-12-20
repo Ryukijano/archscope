@@ -159,8 +159,8 @@ with gr.Blocks(title="archscope") as demo:
         )
         gr.Markdown(
             "The robot is at its home pose, and each run is a single turn with no earlier context. An action turn "
-            "takes a few seconds of GPU time and a written plan up to a minute; the first run on a fresh GPU also "
-            "compiles kernels for about 25 s."
+            "takes about 3 s and a written plan about 10 s. The first run after the Space starts also compiles "
+            "kernels, which takes 30 to 50 s."
         )
         with gr.Row():
             said = gr.Markdown()

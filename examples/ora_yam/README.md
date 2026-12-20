@@ -14,7 +14,7 @@
 ## Setup
 
 1. Check out Ora and set up its `abc-sim` environment as described in Ora's README. Also install its robot assets with Ora's `prepare.py`.
-2. Get a Python environment where `import isaacsim` works (Isaac Sim 5 or later, RTX GPU).
+2. Get a Python environment where `import isaacsim` works. It needs an RTX GPU; this example was tested with Isaac Sim 6.2.
 3. Get a Python environment with CUDA torch and a transformers version that includes Qwen3.5.
 4. Copy `local.env.example` to `local.env` and fill in the paths.
 5. Run:
@@ -34,8 +34,8 @@
 
 ## What to expect
 
-- **The first turn** is usually a written plan. It names a bottle with a bounding box and picks an arm, and takes 20–35 s.
-- **Action turns** take 5–10 s each without the fast DeltaNet kernels.
-- **The world pauses while Ora thinks.**
-- **Matching MuJoCo:** `./run.sh parity` sends the same gripper move to abc_sim and to Isaac. For a 5 cm move of the left gripper along x, MuJoCo moved it (4.35, −0.49, −0.01) cm and Isaac (4.30, −0.53, 0.25) cm. Both fall short of 5 cm because Ora's motion planner does, not because of the simulator.
-- **Task success in Isaac has not been measured.** Bottle materials and lighting differ from Ora's training simulator.
+- The first turn is usually a written plan. It names a bottle with a bounding box, picks an arm, and takes 20–35 s.
+- Action turns take 5–10 s each on GB10 without the `flash-linear-attention` kernels.
+- Physics is paused while Ora computes a turn, so a slow turn makes the episode slower but does not change what the robot does.
+- `./run.sh parity` sends the same gripper move to abc_sim and to Isaac. For a 5 cm move of the left gripper along x, MuJoCo moved it (4.35, −0.49, −0.01) cm and Isaac (4.30, −0.53, 0.25) cm. Both fall short of 5 cm because Ora's motion planner does, not because of the simulator.
+- Task success in Isaac has not been measured. Bottle materials and lighting differ from Ora's training simulator.
