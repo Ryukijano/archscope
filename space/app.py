@@ -34,8 +34,9 @@ TURN_LOCK = threading.Lock()  # the recorder and Ora's turn history belong to on
 
 
 def gpu_seconds(top, left, right, prompt, turn_choice) -> int:
-    # an action turn takes about 3 s, a written plan up to 35 s; a fresh GPU worker first compiles kernels (~25 s)
-    return 45 if TURN_CHOICES[turn_choice] == "action" else 90
+    # measured on ZeroGPU: an action turn 0.5 s and a plan about 10 s once warm; a fresh GPU worker first
+    # compiles kernels, which made the first action turn take 35 s
+    return 55 if TURN_CHOICES[turn_choice] == "action" else 60
 
 
 @spaces.GPU(duration=gpu_seconds)
