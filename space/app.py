@@ -33,10 +33,16 @@ RECORDER = Recorder(ORA.model)
 TURN_LOCK = threading.Lock()  # the recorder and Ora's turn history belong to one request at a time
 
 
+KERNELS_COMPILED = threading.Event()  # set in this process once a turn has finished on this machine
+
+
 def gpu_seconds(top, left, right, prompt, turn_choice) -> int:
-    # measured on ZeroGPU: an action turn 0.5 s and a plan about 10 s once warm; a fresh GPU worker first
-    # compiles kernels, which made the first action turn take 35 s
-    return 55 if TURN_CHOICES[turn_choice] == "action" else 60
+    # Measured on ZeroGPU: once warm, an action turn generates in 0.5 s and a plan in about 10 s. The first
+    # turn in a fresh container compiles the linear-attention kernels first: 35-50 s. The compiled kernels
+    # stay in the container's Triton cache, so later GPU workers start warm.
+    if not KERNELS_COMPILED.is_set():
+        return 90
+    return 30 if TURN_CHOICES[turn_choice] == "action" else 45
 
 
 @spaces.GPU(duration=gpu_seconds)
@@ -96,6 +102,7 @@ def run_ora(top, left, right, prompt, turn_choice):
     if top is None or left is None or right is None:
         raise gr.Error("Ora needs all three camera frames.")
     turn, activations, graph = ora_turn(top, left, right, prompt.strip() or DEFAULT_PROMPT, turn_choice)
+    KERNELS_COMPILED.set()
     timings = ", ".join(f"{k.removesuffix('_ms')} {v / 1000:.1f} s" for k, v in turn.timings.items())
     inputs = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in turn.inputs.items())
     if turn.kind == "action":

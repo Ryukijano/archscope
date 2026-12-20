@@ -129,7 +129,7 @@ Once it is set up, `./run.sh up` starts the simulator, the model and the app tog
 
 [`space/`](space/) is the ZeroGPU Space. `python space/build.py` assembles it in `dist/space` with this package and the Ora adapter. Run `python app.py` there to try it on your own GPU before uploading.
 
-On ZeroGPU an action turn takes about 3 s and a written plan about 10 s. The first turn on a fresh GPU worker takes about 40 s while the kernels compile.
+On ZeroGPU an action turn takes about 3 s and a written plan about 10 s. The first turn after the Space starts takes 40–60 s while the kernels compile, so it asks for 90 s of GPU time; later turns ask for 30 s (act) or 45 s (plan).
 
 ## Security
 
