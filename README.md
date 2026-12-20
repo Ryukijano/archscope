@@ -76,10 +76,9 @@ print(archscope.summary(model))
 
 ```bash
 archscope demo                                          # http://127.0.0.1:8798/
-archscope demo --policy archscope.policies.demo:Wave    # no torch needed
 ```
 
-This runs two planar arms drawn with numpy, driven by an untrained conv+MLP policy. The motion is meaningless, but the architecture view, the per-step activations and the controls all work.
+This runs two planar arms drawn with numpy, driven by an untrained conv+MLP policy. The motion is meaningless, but the architecture view, the per-step activations and the controls all work. Without torch installed it uses a scripted numpy policy instead, so everything but the architecture view still works. The page is up in about a second either way.
 
 ## 3. Bring your own model
 
@@ -145,8 +144,8 @@ This is an early research tool.
 |---|---|
 | Hardware | DGX Spark (aarch64, GB10) |
 | Simulator | Isaac Sim 6.2 |
-| Models | Ora BF16, SmolVLM2, DINOv3, the built-in demos |
-| CI | Fake-robot tests on Linux x86, configured in `.github/workflows/ci.yml` |
+| Summaries | Qwen3.5-9B, Ora, SmolVLM2, Whisper, BERT, DINOv3; DETR needs `pip install timm` |
+| CI | Unit tests, lint, types, and a demo episode with and without torch, on Python 3.10 and 3.12 (Linux x86) |
 
 Known gaps:
 

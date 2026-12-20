@@ -50,13 +50,24 @@ def short_class(cls: str) -> str:
 def build_tree(model) -> dict:
     """Every named module with its class, kind, own weights, and parameter totals."""
     nodes: dict[str, dict] = {}
+    first_owner: dict[int, str] = {}  # tied weights (an output head sharing the embedding) are counted once in totals
+    for full, param in model.named_parameters(remove_duplicate=False):
+        first_owner.setdefault(id(param), full)
     for path, module in model.named_modules():
         cls = type(module).__name__
         name = path.rsplit(".", 1)[-1] if path else "model"
-        own = [
-            {"name": n, "shape": list(p.shape), "dtype": str(p.dtype).replace("torch.", ""), "params": int(p.numel())}
-            for n, p in module.named_parameters(recurse=False)
-        ]
+        own = []
+        for n, p in module.named_parameters(recurse=False):
+            tensor = {
+                "name": n,
+                "shape": list(p.shape),
+                "dtype": str(p.dtype).replace("torch.", ""),
+                "params": p.numel(),
+            }
+            owner = first_owner.get(id(p), "")
+            if owner != (f"{path}.{n}" if path else n):
+                tensor["tied_to"] = owner
+            own.append(tensor)
         nodes[path] = {
             "path": path,
             "name": name,
@@ -73,7 +84,14 @@ def build_tree(model) -> dict:
         node["params"] = node["params_own"] + sum(nodes[c]["params"] for c in node["children"])
     _signatures(nodes, "")
     groups = find_repeats(nodes)
-    return {"nodes": nodes, "groups": groups, "params": nodes[""]["params"], "modules": len(nodes) - 1}
+    unique = sum(p.numel() for p in model.parameters())
+    return {
+        "nodes": nodes,
+        "groups": groups,
+        "params": unique,
+        "params_tied": nodes[""]["params"] - unique,
+        "modules": len(nodes) - 1,
+    }
 
 
 def _signatures(nodes: dict, path: str) -> str:

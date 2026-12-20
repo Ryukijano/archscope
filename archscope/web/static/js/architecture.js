@@ -102,7 +102,8 @@ export async function createArchitecture(source) {
       (rms != null ? `<dt>this step</dt><dd>peak rms ${rms.toFixed(3)} · ${calls} call${calls === 1 ? "" : "s"}</dd>` : "") + `</dl>` +
       (children.length ? `<table><tr><th>inside, in call order</th><th>output</th><th>params</th><th>response</th></tr>${childRows}</table>` : "") +
       (n.tensors.length ? `<table><tr><th>weights</th><th>shape</th><th>dtype</th></tr>` +
-        n.tensors.map((t) => `<tr><td>${esc(t.name)}</td><td>${shape(t.shape)}</td><td>${t.dtype}</td></tr>`).join("") + `</table>` : "");
+        n.tensors.map((t) => `<tr><td>${esc(t.name)}${t.tied_to ? ` <span class="m">tied to ${esc(t.tied_to)}</span>` : ""}</td>` +
+          `<td>${shape(t.shape)}</td><td>${t.dtype}</td></tr>`).join("") + `</table>` : "");
     $("inspector").querySelectorAll("[data-path]").forEach((el) => { el.onclick = () => inspect(el.dataset.path); });
     render();
   }

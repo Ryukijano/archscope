@@ -13,11 +13,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
-      - run: ruff format --check archscope tests examples space
-      - run: ruff check archscope tests examples space
+      - run: ruff format --check archscope tests examples space scripts
+      - run: ruff check archscope tests examples space scripts
       - run: mypy
       - run: python -m unittest discover -s tests -t . -v
-      - name: the app imports without torch
+      - name: the demo runs an episode (with torch)
+        run: python scripts/smoke.py
+      - name: the demo runs an episode without torch
         run: |
           python -m venv /tmp/notorch && /tmp/notorch/bin/pip install -q .
-          /tmp/notorch/bin/python -c "import archscope.web.server, archscope.robot.fake, archscope.policies.demo; print('ok')"
+          /tmp/notorch/bin/python scripts/smoke.py --archscope /tmp/notorch/bin/archscope

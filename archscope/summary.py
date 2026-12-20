@@ -16,13 +16,18 @@ def build_meta(model_id: str, trust_remote_code: bool = False):
     from transformers import AutoConfig
 
     config = AutoConfig.from_pretrained(model_id, trust_remote_code=trust_remote_code)
+    # The class the checkpoint was saved from comes first: a generic Auto head can pick a
+    # different variant (Whisper's causal-LM head is its decoder alone).
+    named = [arch for arch in getattr(config, "architectures", None) or () if hasattr(transformers, arch)]
     with torch.device("meta"):
-        for name in ("AutoModelForImageTextToText", "AutoModelForCausalLM", "AutoModel"):
-            auto = getattr(transformers, name, None)
-            if auto is None:
+        for name in (*named, "AutoModelForImageTextToText", "AutoModelForCausalLM", "AutoModel"):
+            cls = getattr(transformers, name, None)
+            if cls is None:
                 continue
             try:
-                return auto.from_config(config, trust_remote_code=trust_remote_code)
+                if name.startswith("Auto"):
+                    return cls.from_config(config, trust_remote_code=trust_remote_code)
+                return cls(config)
             except (ValueError, KeyError):
                 continue
     raise ValueError(f"no Auto class builds {model_id}")
@@ -81,7 +86,9 @@ def summarize(tree: dict, depth: int = 3) -> str:
         c.ljust(w) if i < 3 else c.rjust(w) for i, (c, w) in enumerate(zip(r, widths, strict=True))
     )
     out = [line(rows[0]), "-" * (sum(widths) + 6), *map(line, rows[1:]), "-" * (sum(widths) + 6)]
-    out.append(f"total {tree['params']:,} parameters in {tree['modules']} modules")
+    tied = tree.get("params_tied", 0)
+    note = f" ({_fmt(tied)} tied weights counted once)" if tied else ""
+    out.append(f"total {tree['params']:,} parameters in {tree['modules']} modules{note}")
     return "\n".join(out)
 
 

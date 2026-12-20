@@ -85,6 +85,16 @@ class TreeTest(unittest.TestCase):
         self.assertEqual(nodes["layers.0.linear_attn"]["kind"], "recurrent")
         self.assertEqual(nodes["lm_head"]["kind"], "head")
 
+    def test_tied_weights_are_counted_once(self):
+        model = Toy()
+        model.lm_head.weight = model.embed_tokens.weight
+        tree = build_tree(model)
+        self.assertEqual(tree["params"], sum(p.numel() for p in model.parameters()))
+        self.assertEqual(tree["params_tied"], model.embed_tokens.weight.numel())
+        head = next(t for t in tree["nodes"]["lm_head"]["tensors"] if t["name"] == "weight")
+        self.assertEqual(head["tied_to"], "embed_tokens.weight")
+        self.assertNotIn("tied_to", tree["nodes"]["embed_tokens"]["tensors"][0])
+
     def test_family_prefix_is_dropped(self):
         self.assertEqual(short_class("Qwen3_5GatedDeltaNet"), "GatedDeltaNet")
         self.assertEqual(short_class("Linear"), "Linear")

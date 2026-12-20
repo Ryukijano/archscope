@@ -38,7 +38,8 @@ def _parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("demo", help="the full app on a fake robot, CPU only")
     p.add_argument(
-        "--policy", default="archscope.policies.demo:TinyVisuomotor", help="archscope.policies.demo:Wave needs no torch"
+        "--policy",
+        help="module:Class; default TinyVisuomotor (a small torch network), or Wave when torch is not installed",
     )
     _web_options(p)
 
@@ -100,6 +101,15 @@ def _app(station, policy, embodiment_spec: str | None, args: argparse.Namespace,
     serve(app, args.host, args.port, args.open)
 
 
+def _demo_policy() -> str:
+    from importlib.util import find_spec
+
+    if find_spec("torch") is not None:
+        return "archscope.policies.demo:TinyVisuomotor"
+    print("torch is not installed: using the numpy Wave policy (pip install 'archscope[torch]' for a real network)")
+    return "archscope.policies.demo:Wave"
+
+
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     if args.command == "summary":
@@ -115,7 +125,7 @@ def main(argv: list[str] | None = None) -> None:
         from archscope.robot.policy_host import PolicyHost
         from archscope.rpc import load_object
 
-        _app(FakeStation(), PolicyHost(load_object(args.policy)()), None, args)
+        _app(FakeStation(), PolicyHost(load_object(args.policy or _demo_policy())()), None, args)
     elif args.command == "serve":
         from archscope.robot.policy_host import PolicyHost, RemotePolicy
         from archscope.robot.station import RemoteStation
