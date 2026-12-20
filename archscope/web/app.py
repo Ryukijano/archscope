@@ -48,16 +48,37 @@ class App:
         self.robot, self.policy, self.graph, self.runs, self.stream_url = robot, policy, graph, Path(runs), stream_url
         self.episode = Episode()
         self.activations: dict[int, dict[str, Any]] = {}
-        self.problems = (
-            check_compatible(policy.spec, robot.embodiment, robot.embodiment.info) if robot and policy else []
-        )
+        self.problems = self._check()
+
+    def _check(self) -> list[str]:
+        if self.robot is None or self.policy is None:
+            return []
+        return check_compatible(self.policy.spec, self.robot.embodiment, self.robot.embodiment.info)
+
+    def replace(self, **parts: Any) -> None:
+        """Swap any of ``robot``, ``policy``, ``graph`` and ``stream_url`` while no episode runs."""
+        if self.episode.active:
+            raise ConflictError("an episode is running; stop it before changing connections")
+        unknown = set(parts) - {"robot", "policy", "graph", "stream_url"}
+        if unknown:
+            raise TypeError(f"unknown parts {sorted(unknown)}")
+        for name, new in parts.items():
+            old = getattr(self, name)
+            proxy = getattr(getattr(old, "station", None) or getattr(old, "policy", None), "proxy", None)
+            if old is not new and proxy is not None:
+                proxy.close()
+            setattr(self, name, new)
+        self.activations.clear()
+        self.problems = self._check()
 
     def config(self) -> dict[str, Any]:
         robot = None
         if self.robot is not None:
             emb = self.robot.embodiment
+            info = dataclasses.asdict(self.robot.embodiment.info)
+            info.pop("embodiment")  # a module path on the machine running the app; the page has no use for it
             robot = {
-                **dataclasses.asdict(self.robot.embodiment.info),
+                **info,
                 "arms": list(emb.arms),
                 "state_meaning": emb.state_meaning,
                 "can_jog": emb.can_jog,

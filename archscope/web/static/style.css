@@ -5,6 +5,7 @@
   --serif: "Iowan Old Style", Palatino, Georgia, serif;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
 header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
 h1 { font: 600 22px var(--serif); margin: 0; white-space: nowrap; }
@@ -100,3 +101,20 @@ svg text { font: 10px var(--mono); fill: var(--muted); }
 label.hint { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .cell.odd { outline: 2px dashed var(--arm1); }
 #inspector .title { font: 600 14px var(--serif); }
+#connections-toggle { margin-left: 0; }
+#connections-toggle.warn { border-color: var(--arm1); color: var(--arm1); }
+.connections { margin: 14px 20px 0; }
+#links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.link { border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: #fff; }
+.link h3 { font: 600 13px var(--serif); margin: 0 0 4px; display: flex; gap: 8px; align-items: baseline; }
+.link .fields { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; }
+.link .fields label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.link input, .link select, .unlock input { font: 12px var(--mono); padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: #fff; min-width: 0; }
+.link .fields .row { margin-top: 0; }
+.link .fields button { margin-left: 0; }
+.link .mono { font: 12px var(--mono); margin-top: 6px; }
+.link .result { min-height: 1.2em; word-break: break-word; }
+.state { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--line); }
+.state.s-connected, .state.s-in-process { background: #dfe9d8; color: var(--done); }
+.state.s-wrong-key, .state.s-unreachable, .state.s-not-archscope, .state.s-error { background: #f3d9cf; color: var(--arm1); }
+.unlock { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }

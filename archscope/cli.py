@@ -4,7 +4,9 @@ archscope summary Qwen/Qwen3.5-9B            # the model as a folded table, no w
 archscope view Qwen/Qwen3.5-9B               # the same, as a web page
 archscope demo                               # fake robot and demo policy, no GPU or simulator
 archscope policy my_policy.py:MyPolicy       # serve a policy (often from its own Python environment)
-archscope serve --station-port 8796 --policy-port 8797
+archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797
+archscope connectors check                   # test every link in the connector file
+archscope key show                           # this user's key, for the other end of a link
 """
 
 from __future__ import annotations
@@ -46,17 +48,42 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("policy", help="serve a policy to the app")
     p.add_argument("spec", help="module:Class or path/to/file.py:Class")
     p.add_argument("--port", type=int, default=8797)
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 for every interface")
+    p.add_argument("--key", default="default", help="default, env:NAME, file:PATH or saved:NAME (docs/connectors.md)")
     p.add_argument("--no-warmup", action="store_true")
 
-    p = commands.add_parser("serve", help="the app against a running station and policy")
-    p.add_argument("--station-port", type=int, default=8796)
-    source = p.add_mutually_exclusive_group(required=True)
-    source.add_argument("--policy-port", type=int, help="a policy served by `archscope policy`")
-    source.add_argument("--policy", help="a policy to load in this process, module:Class")
+    p = commands.add_parser("serve", help="the app, linked to a station, a policy and a stream by connectors")
+    _connectors_option(p)
+    p.add_argument("--station", metavar="tcp://HOST:PORT", help="overrides the connector file's station address")
+    p.add_argument(
+        "--policy", metavar="tcp://HOST:PORT|module:Class", help="a policy server, or a policy to load in this process"
+    )
+    p.add_argument("--stream", metavar="URL", help="the simulator's stream page, e.g. http://{host}:8211/")
     p.add_argument("--embodiment", help="robot adapter module:Class; default: the one the station names")
-    p.add_argument("--stream-url", help="an interactive stream page to offer, e.g. http://{host}:8211/")
     _web_options(p)
+
+    p = commands.add_parser("connectors", help="check a connector file and test each of its links")
+    p.add_argument("action", choices=["check"])
+    _connectors_option(p)
+
+    p = commands.add_parser("key", help="show this user's key, or write a new key file")
+    keys = p.add_subparsers(dest="action", required=True)
+    k = keys.add_parser("show", help="print a key and its fingerprint")
+    k.add_argument("ref", nargs="?", default="default", help="default, env:NAME, file:PATH or saved:NAME")
+    k = keys.add_parser("new", help="write a new key to a file only you can read")
+    k.add_argument("file", type=Path)
     return parser
+
+
+def _connectors_option(parser: argparse.ArgumentParser) -> None:
+    from archscope.connectors import config_dir
+
+    parser.add_argument(
+        "--connectors",
+        type=Path,
+        default=config_dir() / "connectors.json",
+        help="connector file (docs/connectors.md); default %(default)s",
+    )
 
 
 def _summary(args: argparse.Namespace) -> None:
@@ -87,18 +114,90 @@ def _view(args: argparse.Namespace) -> None:
     serve(App(graph=graph, runs=args.runs), args.host, args.port, args.open)
 
 
-def _app(station, policy, embodiment_spec: str | None, args: argparse.Namespace, stream_url: str | None = None) -> None:
-    from archscope.rpc import load_object
-    from archscope.web.app import App, ConnectedPolicy, ConnectedRobot
+def _app(app_parts: dict, links, args: argparse.Namespace) -> None:
+    from archscope.connectors import default_key
+    from archscope.web.app import App
     from archscope.web.server import serve
 
-    info = station.info()
-    spec = embodiment_spec or info.embodiment
-    if not spec:
-        sys.exit("the station names no robot adapter; pass --embodiment module:Class")
-    robot = ConnectedRobot(station, load_object(spec)(info))
-    app = App(robot, ConnectedPolicy(policy, policy.info()), policy.graph(), args.runs, stream_url)
-    serve(app, args.host, args.port, args.open)
+    app = App(runs=args.runs, **app_parts)
+    links.open_all(app)
+    for state in links.status():
+        if state["state"] != "not set":
+            print(f"[archscope] {state['role']}: {state['state']} {state['address']} {state['detail']}".rstrip())
+    serve(app, args.host, args.port, args.open, links=links, app_key=default_key)
+
+
+def _serve(args: argparse.Namespace) -> None:
+    from archscope import connectors
+    from archscope.connectors import Connector, ConnectorError, Role
+    from archscope.robot.policy_host import PolicyHost
+    from archscope.rpc import load_object
+    from archscope.web.app import ConnectedPolicy
+    from archscope.web.links import Links
+
+    try:
+        found = connectors.load(args.connectors) if args.connectors.exists() else {}
+        flags: tuple[tuple[Role, str | None], ...] = (
+            ("station", args.station),
+            ("policy", args.policy),
+            ("stream", args.stream),
+        )
+        for role, address in flags:
+            if address is None or (role == "policy" and not address.startswith("tcp://")):
+                continue
+            previous = found.get(role)
+            found[role] = Connector(role, address, previous.key if previous else None)
+    except ConnectorError as exc:
+        sys.exit(f"{args.connectors}: {exc}")
+    parts: dict = {}
+    in_process: dict[Role, str] = {}
+    if args.policy and not args.policy.startswith("tcp://"):
+        host = PolicyHost(load_object(args.policy)())
+        parts = {"policy": ConnectedPolicy(host, host.info()), "graph": host.graph()}
+        in_process["policy"] = f"{host.spec.name} (in this process)"
+        found.pop("policy", None)
+    _app(parts, Links(args.connectors, found, args.embodiment, in_process=in_process), args)
+
+
+def _connectors_check(args: argparse.Namespace) -> None:
+    from archscope import connectors
+    from archscope.connectors import ConnectorError
+    from archscope.web.links import Links
+
+    try:
+        found = connectors.load(args.connectors)
+    except (ConnectorError, OSError) as exc:
+        sys.exit(f"{args.connectors}: {exc}")
+    links = Links(None, found)
+    failed = False
+    for role, connector in found.items():
+        result = links.test(connector)
+        failed |= result["state"] != "connected"
+        key = f" key {connector.key} {result.get('fingerprint', '')}".rstrip() if connector.key else ""
+        print(f"{role:8} {result['state']:13} {connector.address}{key}  {result['detail']}")
+    sys.exit(1 if failed else 0)
+
+
+def _key(args: argparse.Namespace) -> None:
+    from archscope.connectors import ConnectorError, KeyRef, fingerprint, new_key
+
+    if args.action == "new":
+        if args.file.exists():
+            sys.exit(f"{args.file} exists; choose another name")
+        from archscope.connectors import write_private
+
+        key = new_key()
+        write_private(args.file, (key + "\n").encode())
+        print(
+            f"wrote a new key to {args.file} (fingerprint {fingerprint(key.encode())}); refer to it as file:{args.file}"
+        )
+        return
+    try:
+        secret = KeyRef.parse(args.ref).resolve()
+    except ConnectorError as exc:
+        sys.exit(str(exc))
+    print(f"{secret.decode(errors='replace') if secret.isascii() else secret.hex()}")
+    print(f"fingerprint {fingerprint(secret)}", file=sys.stderr)
 
 
 def _demo_policy() -> str:
@@ -119,20 +218,39 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "policy":
         from archscope.robot.policy_host import main as serve_policy
 
-        serve_policy([args.spec, "--port", str(args.port), *(["--no-warmup"] if args.no_warmup else [])])
+        forwarded = [args.spec, "--port", str(args.port), "--host", args.host, "--key", args.key]
+        serve_policy(forwarded + (["--no-warmup"] if args.no_warmup else []))
     elif args.command == "demo":
-        from archscope.robot.fake import FakeStation
+        from archscope.robot.fake import FakeStation, PlanarArms
         from archscope.robot.policy_host import PolicyHost
         from archscope.rpc import load_object
+        from archscope.web.app import ConnectedPolicy, ConnectedRobot
+        from archscope.web.links import Links
 
-        _app(FakeStation(), PolicyHost(load_object(args.policy or _demo_policy())()), None, args)
+        station = FakeStation()
+        host = PolicyHost(load_object(args.policy or _demo_policy())())
+        parts = {
+            "robot": ConnectedRobot(station, PlanarArms(station.info())),
+            "policy": ConnectedPolicy(host, host.info()),
+            "graph": host.graph(),
+        }
+        _app(
+            parts,
+            Links(
+                None,
+                in_process={
+                    "station": "fake planar arms (in this process)",
+                    "policy": f"{host.spec.name} (in this process)",
+                },
+            ),
+            args,
+        )
     elif args.command == "serve":
-        from archscope.robot.policy_host import PolicyHost, RemotePolicy
-        from archscope.robot.station import RemoteStation
-        from archscope.rpc import load_object
-
-        policy = RemotePolicy(args.policy_port) if args.policy_port else PolicyHost(load_object(args.policy)())
-        _app(RemoteStation(args.station_port), policy, args.embodiment, args, args.stream_url)
+        _serve(args)
+    elif args.command == "connectors":
+        _connectors_check(args)
+    elif args.command == "key":
+        _key(args)
 
 
 if __name__ == "__main__":

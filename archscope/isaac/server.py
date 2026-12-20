@@ -4,7 +4,7 @@ Physics advances only in ``play`` and ``step`` (or while free-run is on). Betwee
 joint knots the target is interpolated linearly at every physics step.
 
     ISAAC_PYTHON -m archscope.isaac.server --scene path/to/scene.py:build_scene --port 8796 \\
-        [--stream SIGNAL:MEDIA --public-ip ADDRESS] [scene arguments...]
+        [--host ADDRESS] [--key REF] [--stream SIGNAL:MEDIA --public-ip ADDRESS] [scene arguments...]
 
 ``build_scene(args)`` is called after Kit starts. It returns an object with
 ``world`` (an isaacsim ``World``), ``robot`` (``initialize()``, ``set_joints(q, teleport=False)``,
@@ -201,17 +201,25 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Serve an Isaac Sim scene to the archscope app.")
     parser.add_argument("--scene", required=True, help="module:build_scene or path/to/scene.py:build_scene")
     parser.add_argument("--port", type=int, default=8796)
+    parser.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 for every interface")
+    parser.add_argument("--key", default="default", help="default, env:NAME, file:PATH or saved:NAME")
     parser.add_argument("--stream", metavar="SIGNAL:MEDIA", help="also start Kit's WebRTC livestream on these ports")
     parser.add_argument("--public-ip", help="the address browsers use to reach the livestream")
     args, scene_args = parser.parse_known_args()
+    from archscope.connectors import ConnectorError, KeyRef, fingerprint
+
+    try:
+        secret = KeyRef.parse(args.key).resolve()
+    except ConnectorError as exc:
+        parser.error(str(exc))
     kit = _start_kit(args.stream, args.public_ip)
     try:
         from archscope.rpc import load_object, serve_polled
 
         station = IsaacStation(load_object(args.scene)(scene_args), streaming=bool(args.stream))
         station.reset()
-        _log("station ready")
-        serve_polled(station, STATION_METHODS, args.port, station.idle, _log)
+        _log(f"station ready; key {args.key} ({fingerprint(secret)})")
+        serve_polled(station, STATION_METHODS, args.port, station.idle, _log, host=args.host, secret=secret)
     finally:
         kit.close()
 

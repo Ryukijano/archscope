@@ -11,3 +11,7 @@ class NotFoundError(Exception):
 
 class ConflictError(Exception):
     """The request is valid but not allowed right now (409)."""
+
+
+class ForbiddenError(Exception):
+    """The request needs a key it did not send (403)."""

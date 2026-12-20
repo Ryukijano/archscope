@@ -3,18 +3,23 @@
 The policy, the simulator and the web app usually run in different Python
 environments, so nothing is pickled. Each frame is a JSON header followed by
 raw binary buffers; numpy arrays and bytes travel as buffers, dataclasses as
-dicts of their fields. Connections open with a shared token read from a file
-that only the user can read, and servers bind 127.0.0.1.
+dicts of their fields.
+
+A connection opens with a challenge: the server sends a random nonce, the
+client answers with an HMAC of it under the shared key, and the server replies
+``ok`` or ``unauthorized``. The key itself never crosses the network; the
+traffic after the handshake is not encrypted. Servers bind 127.0.0.1 unless
+told otherwise. docs/connectors.md specifies the handshake.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import hmac
 import importlib
 import importlib.util
 import json
-import os
 import secrets
 import selectors
 import socket
@@ -28,34 +33,47 @@ from typing import Any
 
 import numpy as np
 
-KEY_ENV = "ARCHSCOPE_KEY_FILE"
+from archscope.connectors import default_key
+
+PROTOCOL = 2
 _LENGTH = struct.Struct("!Q")
 MAX_FRAME_BYTES = 256 << 20  # several camera frames of a step fit many times over
-HELLO_BYTES = 4096  # the first frame carries only the token
+HELLO_BYTES = 4096  # handshake frames are small; a larger one is refused unread
+HANDSHAKE_TIMEOUT_S = 10.0
+LOOPBACK = "127.0.0.1"
+Address = tuple[str, int]
 
 
 class RemoteError(Exception):
     """The remote method raised; the message names the remote exception type."""
 
 
-def key_file() -> Path:
-    if os.environ.get(KEY_ENV):
-        return Path(os.environ[KEY_ENV])
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "archscope" / "rpc.key"
+class UnauthorizedError(ConnectionError):
+    """The server refused this connection's key."""
 
 
-def token() -> bytes:
-    """This user's shared secret, created on first use with mode 0600."""
-    path = key_file()
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            return path.read_bytes()
-        with os.fdopen(fd, "wb") as f:
-            f.write(secrets.token_bytes(32))
-    return path.read_bytes()
+class ProtocolError(ConnectionError):
+    """The other end does not speak this version of the archscope protocol."""
+
+
+def _mac(secret: bytes, nonce: str) -> str:
+    return hmac.new(secret, f"archscope-rpc-{PROTOCOL}:{nonce}".encode(), hashlib.sha256).hexdigest()
+
+
+def handshake(sock: socket.socket, secret: bytes) -> None:
+    """Client side: answer the server's challenge, then wait for its verdict."""
+    sock.settimeout(HANDSHAKE_TIMEOUT_S)
+    try:
+        hello = receive(sock, HELLO_BYTES)
+    except TimeoutError:
+        raise ProtocolError("no handshake from the server: it is not archscope, or an archscope before 0.2") from None
+    if not isinstance(hello, dict) or hello.get("archscope_rpc") != PROTOCOL or not isinstance(hello.get("nonce"), str):
+        raise ProtocolError(f"the server does not speak archscope protocol {PROTOCOL}: {str(hello)[:80]}")
+    send(sock, {"mac": _mac(secret, hello["nonce"])})
+    verdict = receive(sock, HELLO_BYTES)
+    if not isinstance(verdict, dict) or not verdict.get("ok"):
+        raise UnauthorizedError("the server refused this key")
+    sock.settimeout(None)
 
 
 def _flatten(value: Any, buffers: list[bytes]) -> Any:
@@ -120,10 +138,13 @@ def receive(sock: socket.socket, limit: int = MAX_FRAME_BYTES) -> Any:
 
 
 class Proxy:
-    """A connection to one server. Calls are serialized; after a dropped connection the next call reconnects."""
+    """A connection to one server. Calls are serialized; after a dropped connection the next call reconnects.
 
-    def __init__(self, port: int, name: str, host: str = "127.0.0.1") -> None:
-        self.address, self.name = (host, port), name
+    ``secret`` is the shared key; by default this user's key (see ``archscope.connectors.default_key``).
+    """
+
+    def __init__(self, address: Address, name: str, secret: bytes | None = None) -> None:
+        self.address, self.name, self._secret = address, name, secret
         self._lock = threading.Lock()
         self._sock: socket.socket | None = None
 
@@ -131,8 +152,8 @@ class Proxy:
         with self._lock:
             try:
                 if self._sock is None:
-                    self._sock = socket.create_connection(self.address)
-                    send(self._sock, {"token": token().hex()})
+                    self._sock = socket.create_connection(self.address, timeout=HANDSHAKE_TIMEOUT_S)
+                    handshake(self._sock, self._secret if self._secret is not None else default_key())
                 send(self._sock, {"method": method, "kwargs": kwargs})
                 reply = receive(self._sock)
             except OSError:
@@ -159,16 +180,23 @@ def _answer(target: object, methods: frozenset[str], message: dict) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
-def _authenticate(sock: socket.socket) -> bool:
+def _authenticate(sock: socket.socket, secret: bytes) -> bool:
+    """Server side: challenge the client and tell it the verdict either way."""
+    nonce = secrets.token_hex(16)
     try:
-        hello = receive(sock, HELLO_BYTES)
-        return isinstance(hello, dict) and hmac.compare_digest(str(hello.get("token", "")), token().hex())
+        sock.settimeout(HANDSHAKE_TIMEOUT_S)
+        send(sock, {"archscope_rpc": PROTOCOL, "nonce": nonce})
+        answer = receive(sock, HELLO_BYTES)
+        ok = isinstance(answer, dict) and hmac.compare_digest(str(answer.get("mac", "")), _mac(secret, nonce))
+        send(sock, {"ok": True} if ok else {"error": "unauthorized"})
+        sock.settimeout(None)
+        return ok
     except (OSError, ValueError):
         return False
 
 
-def _listen(port: int) -> socket.socket:
-    server = socket.create_server(("127.0.0.1", port))
+def _listen(host: str, port: int) -> socket.socket:
+    server = socket.create_server((host, port))
     server.listen()
     return server
 
@@ -179,17 +207,20 @@ def serve_threaded(
     port: int,
     log: Callable[[str], None] = print,
     ready: Callable[[int], None] | None = None,
+    host: str = LOOPBACK,
+    secret: bytes | None = None,
 ) -> None:
     """Serve ``methods`` of ``target`` to any number of clients, one thread each. ``target`` does its own locking.
 
-    ``ready`` receives the bound port (useful with ``port=0``).
+    ``ready`` receives the bound port (useful with ``port=0``). ``secret`` defaults to this user's key.
     """
     allowed = frozenset(methods)
+    key = secret if secret is not None else default_key()
 
     def client(sock: socket.socket) -> None:
         with sock:
-            if not _authenticate(sock):
-                log("refused a client with the wrong token")
+            if not _authenticate(sock, key):
+                log("refused a client with the wrong key")
                 return
             while True:
                 try:
@@ -198,8 +229,8 @@ def serve_threaded(
                     return
                 send(sock, _answer(target, allowed, message))
 
-    with _listen(port) as server:
-        log(f"listening on 127.0.0.1:{server.getsockname()[1]}")
+    with _listen(host, port) as server:
+        log(f"listening on tcp://{host}:{server.getsockname()[1]}")
         if ready is not None:
             ready(server.getsockname()[1])
         while True:
@@ -214,29 +245,31 @@ def serve_polled(
     idle: Callable[[], None],
     log: Callable[[str], None] = print,
     interval: float = 0.02,
+    host: str = LOOPBACK,
+    secret: bytes | None = None,
 ) -> None:
     """Serve on the calling thread, which must stay the only one touching ``target`` (Isaac Sim's Kit loop).
 
     Requests from all clients are answered in arrival order; ``idle`` runs whenever none arrived for ``interval``.
     """
     allowed = frozenset(methods)
+    shared = secret if secret is not None else default_key()
     selector = selectors.DefaultSelector()
-    server = _listen(port)
+    server = _listen(host, port)
     selector.register(server, selectors.EVENT_READ, data=None)
-    log(f"listening on 127.0.0.1:{server.getsockname()[1]}")
+    log(f"listening on tcp://{host}:{server.getsockname()[1]}")
     while True:
         events = selector.select(timeout=interval)
         if not events:
             idle()
-        for key, _ in events:
-            sock: socket.socket | None = key.data
+        for ready, _ in events:
+            sock: socket.socket | None = ready.data
             if sock is None:
                 client, _ = server.accept()
-                client.settimeout(10)
-                if _authenticate(client):
+                if _authenticate(client, shared):
                     selector.register(client, selectors.EVENT_READ, data=client)
                 else:
-                    log("refused a client with the wrong token")
+                    log("refused a client with the wrong key")
                     client.close()
                 continue
             try:

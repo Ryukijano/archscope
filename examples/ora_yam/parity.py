@@ -32,7 +32,7 @@ def mujoco_move(arm: str, delta: np.ndarray, seed: int) -> dict[str, np.ndarray]
 
 
 def isaac_move(port: int, arm: str, delta: np.ndarray) -> dict[str, np.ndarray]:
-    station = RemoteStation(port)
+    station = RemoteStation(("127.0.0.1", port))
     robot = YamBimanual(station.info())
     joints = station.reset(full=True).joints
     before = robot.poses(joints)

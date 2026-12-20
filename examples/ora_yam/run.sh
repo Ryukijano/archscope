@@ -64,9 +64,9 @@ case "${1:-}" in
   app)
     shift
     stream=()
-    [ -n "${STREAM:-}" ] && [ -n "${STREAM_VIEWER_URL:-}" ] && stream=(--stream-url "$STREAM_VIEWER_URL")
+    [ -n "${STREAM:-}" ] && [ -n "${STREAM_VIEWER_URL:-}" ] && stream=(--stream "$STREAM_VIEWER_URL")
     PYTHONPATH="$ROOT:$ORA_ROOT:$ORA_ROOT/serving/sglang" exec "$ORA_SIM_PYTHON" -m archscope.cli serve \
-      --station-port "$STATION_PORT" --policy-port "$POLICY_PORT" --host "$APP_HOST" --port "$APP_PORT" \
+      --station "tcp://127.0.0.1:$STATION_PORT" --policy "tcp://127.0.0.1:$POLICY_PORT" --host "$APP_HOST" --port "$APP_PORT" \
       --runs "${RUNS_DIR:-$HERE/runs}" "${stream[@]}" "$@" ;;
   *)
     sed -n '2,11p' "$0"; exit 2 ;;

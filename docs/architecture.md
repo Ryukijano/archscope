@@ -35,12 +35,13 @@ In-process and remote implementations are interchangeable:
 - Framing: each frame is a length-prefixed JSON header, followed by raw buffers for numpy arrays and bytes. Dataclasses travel as dicts of their fields, and `types.from_wire` rebuilds them.
 - Threaded server: `serve_threaded` runs one thread per client. It serves the policy.
 - Polled server: `serve_polled` answers every client from the calling thread. Isaac Sim needs this because Kit must own its thread. Between requests it calls the station's `idle()`.
+- Handshake and addresses: [connectors.md](connectors.md). `connectors.py` reads connector files and keys; `web/links.py` opens them into the app's station, policy and stream.
 
 ## Web app
 
 `archscope/web/` has three layers:
 
-- `server.py`: HTTP only. It holds the route table and maps errors to status codes: 400 for bad input, 404 for an unknown resource, 409 for an action not allowed in the current state, 503 when the station or policy fails, 500 for a bug.
+- `server.py`: HTTP only. It holds the route table and maps errors to status codes: 400 for bad input, 403 when another machine changes connections without the app's key, 404 for an unknown resource, 409 for an action not allowed in the current state, 503 when the station or policy fails, 500 for a bug.
 - `app.py`: what the app can do, with no HTTP: run an episode, report the robot state, jog, move objects.
 - `episode.py`: the state machine for the one episode that can run at a time.
 
@@ -49,6 +50,7 @@ The page under `static/` has no build step. Its ES modules:
 - `steps.js`: the step list, the step detail and the camera frames
 - `scene.js`: the simulator view and the manual controls
 - `architecture.js`: the model structure and the activation colours
+- `connections.js`: the Connections panel
 - `main.js`: wiring
 
 ## Model structure

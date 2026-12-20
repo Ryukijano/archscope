@@ -112,9 +112,11 @@ class MyPolicy(Policy):
 ```
 
 ```bash
-archscope policy my_policy.py:MyPolicy --port 8797      # in the model's environment
-archscope serve --station-port 8796 --policy-port 8797  # in the robot's environment
+archscope policy my_policy.py:MyPolicy --port 8797                                      # in the model's environment
+archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797  # in the robot's environment
 ```
+
+The station, the policy and the simulator's stream can run on other machines. [docs/connectors.md](docs/connectors.md) specifies how the app links to them: the connector file, keys, and the handshake. The app's Connections panel edits the same file.
 
 A **robot adapter** (`Embodiment` in [`archscope/robot/interfaces.py`](archscope/robot/interfaces.py)) maps joints to the policy's state and plans an action chunk into joint targets. It can also support jogging the grippers by hand. A **station** is a simulator behind the `Station` interface in the same file. `archscope.isaac.server` implements it for Isaac Sim, so for Isaac you supply only the scene. [docs/architecture.md](docs/architecture.md) shows how the pieces connect.
 
@@ -136,10 +138,10 @@ On ZeroGPU an action turn takes about 3 s and a written plan about 10 s. The fir
 
 ## Security
 
-- The web app binds `127.0.0.1` unless you pass `--host`.
-- Policy and station processes bind `127.0.0.1` only. A client must first present the token in `~/.config/archscope/rpc.key`, which is created with mode 0600 on first use.
+- The web app, policy servers and station servers bind `127.0.0.1` unless you pass `--host`.
+- Every link between processes starts with a challenge-response on a shared key, so the key itself is never sent. Traffic after that is not encrypted. [docs/connectors.md](docs/connectors.md) has the details.
 - Messages between processes are JSON plus raw array bytes. Nothing is unpickled.
-- The web app has no login. Only open it to networks you trust.
+- The web app has no login. From another machine, changing its connections needs the app's key; everything else, including running the robot, does not. Only open it to networks you trust.
 
 ## Status
 

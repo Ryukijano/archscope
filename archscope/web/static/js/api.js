@@ -7,12 +7,12 @@ export function esc(value) {
 async function request(url, options) {
   const response = await fetch(url, options);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || response.statusText);
+  if (!response.ok) throw Object.assign(new Error(data.error || response.statusText), { status: response.status });
   return data;
 }
 
 export const getJSON = (url) => request(url);
-export const postJSON = (url, body = {}) => request(url, { method: "POST", body: JSON.stringify(body) });
+export const postJSON = (url, body = {}, headers = {}) => request(url, { method: "POST", body: JSON.stringify(body), headers });
 
 export function formatCount(n) {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;

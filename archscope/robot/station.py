@@ -6,12 +6,12 @@ import numpy as np
 
 from archscope.robot.interfaces import Station
 from archscope.robot.types import Body, Observation, RobotState, StationInfo, from_wire
-from archscope.rpc import Proxy
+from archscope.rpc import Address, Proxy
 
 
 class RemoteStation(Station):
-    def __init__(self, port: int) -> None:
-        self.proxy = Proxy(port, "station")
+    def __init__(self, address: Address, secret: bytes | None = None) -> None:
+        self.proxy = Proxy(address, "station", secret)
 
     def info(self) -> StationInfo:
         return from_wire(StationInfo, self.proxy.call("info"))

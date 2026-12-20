@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from archscope import rpc
+from archscope import connectors, rpc
 
 
 @dataclass
@@ -51,7 +51,7 @@ class RpcTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.tmp = tempfile.TemporaryDirectory()
-        os.environ[rpc.KEY_ENV] = os.path.join(cls.tmp.name, "key")
+        os.environ[connectors.KEY_ENV] = os.path.join(cls.tmp.name, "key")
         cls.port = start(Echo())
 
     @classmethod
@@ -60,40 +60,65 @@ class RpcTest(unittest.TestCase):
 
     def test_arrays_bytes_and_nesting_round_trip(self):
         image = np.random.default_rng(0).integers(0, 255, (45, 60, 3), dtype=np.uint8)
-        out = rpc.Proxy(self.port, "echo").call("echo", image=image, raw=b"\x00\x01", nested={"x": [1.5, image[:2]]})
+        out = rpc.Proxy(("127.0.0.1", self.port), "echo").call(
+            "echo", image=image, raw=b"\x00\x01", nested={"x": [1.5, image[:2]]}
+        )
         np.testing.assert_array_equal(out["image"], image)
         self.assertEqual(out["raw"], b"\x00\x01")
         np.testing.assert_array_equal(out["nested"]["x"][1], image[:2])
         self.assertTrue(out["image"].flags.writeable)
 
     def test_dataclasses_travel_as_field_dicts(self):
-        out = rpc.Proxy(self.port, "echo").call("reading")
+        out = rpc.Proxy(("127.0.0.1", self.port), "echo").call("reading")
         self.assertEqual(out["name"], "probe")
         self.assertEqual(out["values"].shape, (2, 3))
 
     def test_remote_exception_names_its_type(self):
         with self.assertRaisesRegex(rpc.RemoteError, "KeyError"):
-            rpc.Proxy(self.port, "echo").call("fail")
+            rpc.Proxy(("127.0.0.1", self.port), "echo").call("fail")
 
     def test_only_listed_methods_are_callable(self):
         with self.assertRaisesRegex(rpc.RemoteError, "unknown method 'secret'"):
-            rpc.Proxy(self.port, "echo").call("secret")
+            rpc.Proxy(("127.0.0.1", self.port), "echo").call("secret")
 
-    def test_wrong_token_is_refused(self):
+    def test_a_wrong_key_is_refused_by_name(self):
+        with self.assertRaises(rpc.UnauthorizedError):
+            rpc.Proxy(("127.0.0.1", self.port), "echo", secret=b"asc_not-the-key").call("echo")
+
+    def test_the_key_never_crosses_the_wire(self):
         with socket.create_connection(("127.0.0.1", self.port)) as sock:
-            rpc.send(sock, {"token": "00" * 32})
-            rpc.send(sock, {"method": "echo", "kwargs": {}})
-            with self.assertRaises((ConnectionError, OSError)):
-                rpc.receive(sock)
+            hello = rpc.receive(sock)
+            self.assertEqual(hello["archscope_rpc"], rpc.PROTOCOL)
+            answer = {"mac": rpc._mac(connectors.default_key(), hello["nonce"])}
+            self.assertNotIn(connectors.default_key().decode(), str(answer))
+            rpc.send(sock, answer)
+            self.assertEqual(rpc.receive(sock), {"ok": True})
+
+    def test_a_replayed_answer_fails_against_a_new_nonce(self):
+        with socket.create_connection(("127.0.0.1", self.port)) as sock:
+            first = rpc.receive(sock)["nonce"]
+        with socket.create_connection(("127.0.0.1", self.port)) as sock:
+            rpc.receive(sock)
+            rpc.send(sock, {"mac": rpc._mac(connectors.default_key(), first)})
+            self.assertEqual(rpc.receive(sock), {"error": "unauthorized"})
+
+    def test_a_server_that_never_greets_is_reported_as_another_protocol(self):
+        silent = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(silent.close)
+        old, rpc.HANDSHAKE_TIMEOUT_S = rpc.HANDSHAKE_TIMEOUT_S, 0.2
+        self.addCleanup(setattr, rpc, "HANDSHAKE_TIMEOUT_S", old)
+        with self.assertRaisesRegex(rpc.ProtocolError, "before 0.2"):
+            rpc.Proxy(silent.getsockname(), "x").call("echo")
 
     def test_an_oversized_first_frame_is_refused_before_it_is_read(self):
         with socket.create_connection(("127.0.0.1", self.port)) as sock:
+            rpc.receive(sock)
             sock.sendall(rpc._LENGTH.pack(1 << 40))
             with self.assertRaises((ConnectionError, OSError)):
                 rpc.receive(sock)
 
     def test_clients_are_independent(self):
-        a, b = rpc.Proxy(self.port, "a"), rpc.Proxy(self.port, "b")
+        a, b = rpc.Proxy(("127.0.0.1", self.port), "a"), rpc.Proxy(("127.0.0.1", self.port), "b")
         self.assertEqual(a.call("echo", n=1), {"n": 1})
         self.assertEqual(b.call("echo", n=2), {"n": 2})
         a.close()
@@ -105,7 +130,7 @@ class RpcTest(unittest.TestCase):
 class PolledServerTest(unittest.TestCase):
     def test_idle_runs_and_two_clients_are_served(self):
         tmp = tempfile.TemporaryDirectory()
-        os.environ[rpc.KEY_ENV] = os.path.join(tmp.name, "key")
+        os.environ[connectors.KEY_ENV] = os.path.join(tmp.name, "key")
         probe = socket.socket()
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -119,12 +144,12 @@ class PolledServerTest(unittest.TestCase):
         ).start()
         for _ in range(100):
             try:
-                a = rpc.Proxy(port, "a")
+                a = rpc.Proxy(("127.0.0.1", port), "a")
                 a.call("echo")
                 break
             except OSError:
                 threading.Event().wait(0.02)
-        b = rpc.Proxy(port, "b")
+        b = rpc.Proxy(("127.0.0.1", port), "b")
         self.assertEqual(b.call("echo", k="v"), {"k": "v"})
         self.assertEqual(a.call("echo", k="w"), {"k": "w"})
         for _ in range(50):

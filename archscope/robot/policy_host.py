@@ -14,10 +14,11 @@ from typing import Any
 
 import numpy as np
 
+from archscope.connectors import ConnectorError, KeyRef, fingerprint
 from archscope.graph import graph_payload
 from archscope.robot.interfaces import Policy
 from archscope.robot.types import PolicySpec, Turn, from_wire
-from archscope.rpc import Proxy, load_object, serve_threaded
+from archscope.rpc import LOOPBACK, Address, Proxy, load_object, serve_threaded
 
 POLICY_METHODS = ("info", "graph", "reset", "act")
 
@@ -76,8 +77,8 @@ class PolicyHost:
 class RemotePolicy:
     """A ``PolicyHost`` served by ``archscope policy``."""
 
-    def __init__(self, port: int) -> None:
-        self.proxy = Proxy(port, "policy")
+    def __init__(self, address: Address, secret: bytes | None = None) -> None:
+        self.proxy = Proxy(address, "policy", secret)
 
     def info(self) -> PolicySpec:
         return from_wire(PolicySpec, self.proxy.call("info"))
@@ -100,13 +101,19 @@ def main(argv: list[str] | None = None) -> None:
         "spec", help="module:Class or path/to/file.py:Class implementing archscope.robot.interfaces.Policy"
     )
     parser.add_argument("--port", type=int, default=8797)
+    parser.add_argument("--host", default=LOOPBACK, help="address to listen on; 0.0.0.0 for every interface")
+    parser.add_argument("--key", default="default", help="default, env:NAME, file:PATH or saved:NAME")
     parser.add_argument("--no-warmup", action="store_true")
     args = parser.parse_args(argv)
+    try:
+        secret = KeyRef.parse(args.key).resolve()
+    except ConnectorError as exc:
+        parser.error(str(exc))
     started = time.perf_counter()
     host = PolicyHost(load_object(args.spec)(), warmup=not args.no_warmup)
     log = lambda message: print(f"[archscope policy] {message}", flush=True)
-    log(f"{host.spec.name} ready in {time.perf_counter() - started:.0f}s")
-    serve_threaded(host, POLICY_METHODS, args.port, log)
+    log(f"{host.spec.name} ready in {time.perf_counter() - started:.0f}s; key {args.key} ({fingerprint(secret)})")
+    serve_threaded(host, POLICY_METHODS, args.port, log, host=args.host, secret=secret)
 
 
 if __name__ == "__main__":

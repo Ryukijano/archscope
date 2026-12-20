@@ -13,7 +13,17 @@
   <h1 id="title">archscope</h1>
   <span class="sub" id="subtitle">Connecting…</span>
   <span id="status">idle</span>
+  <button class="ghost small" id="connections-toggle" hidden>Connections</button>
 </header>
+
+<section class="connections" id="connections" hidden>
+  <h2>Connections <span class="hint">where the station, policy and stream are, and which key each link uses</span>
+    <button class="ghost small" id="connections-close">close</button></h2>
+  <p class="hint">Both ends of a link must use the same key; the fingerprint after a connected link identifies the key without showing it.
+    Keys you paste are saved on the machine running the app, readable only by its user, and never shown here again.</p>
+  <label class="unlock" id="unlock" hidden>this app's key <input id="unlock-key" type="password" autocomplete="off" placeholder="asc_…"></label>
+  <div id="links"></div>
+</section>
 
 <main id="robot-view" hidden>
   <section>

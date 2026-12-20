@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 
 import numpy as np
 
-from archscope import rpc
+from archscope import connectors, rpc
 from archscope.robot.fake import FakeStation, PlanarArms
 from archscope.robot.interfaces import check_compatible
 from archscope.robot.loop import Driver
@@ -78,7 +78,7 @@ class RemotePolicyTest(unittest.TestCase):
     def test_remote_and_local_turns_match(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        os.environ[rpc.KEY_ENV] = os.path.join(tmp.name, "key")
+        os.environ[connectors.KEY_ENV] = os.path.join(tmp.name, "key")
         local = host("TinyVisuomotor")
         ready, port = threading.Event(), []
         threading.Thread(
@@ -88,7 +88,7 @@ class RemotePolicyTest(unittest.TestCase):
             daemon=True,
         ).start()
         ready.wait(5)
-        remote = RemotePolicy(port[0])
+        remote = RemotePolicy(("127.0.0.1", port[0]))
         self.assertEqual(remote.info(), local.info())
         self.assertIn("blocks", remote.graph()["nodes"])
         image = {"top": np.zeros((240, 320, 3), np.uint8)}

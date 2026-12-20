@@ -1,6 +1,7 @@
 // Entry point: read what is connected, then build the views that apply and keep them in sync with the episode.
 import { $, esc, formatCount, getJSON, postJSON } from "./api.js";
 import { createArchitecture } from "./architecture.js";
+import { createConnections } from "./connections.js";
 import { createScene } from "./scene.js";
 import { createSteps } from "./steps.js";
 
@@ -41,10 +42,14 @@ function describe(config) {
 
 async function main() {
   const config = await loadConfig();
+  const connections = await createConnections();
   const source = { graph: () => getJSON("/api/graph"), activations: (seq) => getJSON(`/api/activations?seq=${seq}`) };
   const architecture = config.has_graph ? await createArchitecture(source) : null;
   if (!config.station || !config.policy) {
-    $("subtitle").textContent = "the structure of the model, read from the module itself";
+    $("subtitle").textContent = connections.available
+      ? `Connect a ${config.station ? "policy" : config.policy ? "station" : "station and a policy"} to run tasks.`
+      : "the structure of the model, read from the module itself";
+    connections.open();
     return;
   }
   $("robot-view").hidden = false;

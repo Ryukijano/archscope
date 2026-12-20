@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import hmac
+import ipaddress
 import json
 import mimetypes
 import traceback
@@ -16,10 +18,13 @@ import numpy as np
 
 from archscope.rpc import RemoteError
 from archscope.web.app import App
-from archscope.web.errors import BadRequestError, ConflictError, NotFoundError
+from archscope.web.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from archscope.web.links import Links, parse_connector
 
 STATIC = Path(__file__).with_name("static")
 MAX_BODY = 1 << 20
+KEY_HEADER = "X-Archscope-Key"
+GUARDED = {"/api/connectors", "/api/connectors/test"}  # these reach out to any address, with keys
 
 
 @dataclasses.dataclass(frozen=True)
@@ -59,8 +64,21 @@ def _text(params: dict[str, Any], key: str) -> str:
     return value.strip()
 
 
-def routes(app: App) -> dict[tuple[str, str], Callable[[dict[str, Any]], Any]]:
+def routes(app: App, links: Links | None = None) -> dict[tuple[str, str], Callable[[dict[str, Any]], Any]]:
     """(method, path) -> handler(params). Parameters are checked here, where the request enters."""
+
+    def require_links() -> Links:
+        if links is None:
+            raise NotFoundError("this app was started without connections")
+        return links
+
+    def test_link(b: dict[str, Any]) -> Any:
+        connector, entered = parse_connector(b)
+        return require_links().test(connector, entered)
+
+    def connect(b: dict[str, Any]) -> Any:
+        connector, entered = parse_connector(b)
+        return require_links().connect(app, connector, entered)
 
     def activations(q: dict[str, Any]) -> Any:
         try:
@@ -116,11 +134,25 @@ def routes(app: App) -> dict[tuple[str, str], Callable[[dict[str, Any]], Any]]:
         ("POST", "/api/jog"): jog,
         ("POST", "/api/body"): move_body,
         ("POST", "/api/shuffle"): shuffle,
+        ("GET", "/api/connectors"): lambda q: require_links().status(),
+        ("POST", "/api/connectors/test"): test_link,
+        ("POST", "/api/connectors"): connect,
     }
 
 
-def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
-    table = routes(app)
+def _is_loopback(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address).is_loopback
+    except ValueError:
+        return False
+
+
+def make_handler(
+    app: App, links: Links | None = None, app_key: Callable[[], bytes] | None = None
+) -> type[BaseHTTPRequestHandler]:
+    """``app_key`` returns the key a request from another machine must send in ``X-Archscope-Key`` to change
+    connections; requests from this machine need none. Without it, only this machine can change them."""
+    table = routes(app, links)
     runs = app.runs.resolve()
 
     class Handler(BaseHTTPRequestHandler):
@@ -145,9 +177,19 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 return
             self._dispatch("POST", urlsplit(self.path).path, body if isinstance(body, dict) else {})
 
+        def _allowed(self, method: str, path: str) -> bool:
+            if method != "POST" or path not in GUARDED or _is_loopback(self.client_address[0]):
+                return True
+            sent = self.headers.get(KEY_HEADER, "").strip().encode()
+            return app_key is not None and bool(sent) and hmac.compare_digest(sent, app_key())
+
         def _dispatch(self, method: str, path: str, params: dict[str, Any]) -> None:
             handler = table.get((method, path))
             try:
+                if not self._allowed(method, path):
+                    raise ForbiddenError(
+                        f"changing connections from another machine needs this app's key in {KEY_HEADER}"
+                    )
                 if handler is not None:
                     self._send(200, handler(params))
                 elif method == "GET":
@@ -156,6 +198,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     raise NotFoundError(path)
             except BadRequestError as exc:
                 self._send(400, {"error": str(exc)})
+            except ForbiddenError as exc:
+                self._send(403, {"error": str(exc)})
             except NotFoundError as exc:
                 self._send(404, {"error": f"not found: {exc}"})
             except ConflictError as exc:
@@ -191,8 +235,15 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(app: App, host: str = "127.0.0.1", port: int = 8798, open_browser: bool = False) -> None:
-    server = ThreadingHTTPServer((host, port), make_handler(app))
+def serve(
+    app: App,
+    host: str = "127.0.0.1",
+    port: int = 8798,
+    open_browser: bool = False,
+    links: Links | None = None,
+    app_key: Callable[[], bytes] | None = None,
+) -> None:
+    server = ThreadingHTTPServer((host, port), make_handler(app, links, app_key))
     url = f"http://{'localhost' if host in ('0.0.0.0', '::') else host}:{server.server_address[1]}/"
     print(f"[archscope] {url}", flush=True)
     if open_browser:
