@@ -88,7 +88,7 @@ export async function createArchitecture(source) {
     inspected = path;
     const n = nodes[path];
     const parts = path.split(".");
-    const crumbs = parts.map((part, i) => `<a data-path="${esc(parts.slice(0, i + 1).join("."))}">${esc(part)}</a>`).join(".");
+    const crumbs = parts.map((part, i) => `<a data-path="${esc(parts.slice(0, i + 1).join("."))}">${esc(part || graph.name)}</a>`).join(".");
     const children = n.children.map((c) => nodes[c]).sort((a, b) => (a.first_call ?? UNCALLED) - (b.first_call ?? UNCALLED));
     const h = heat(children.map((c) => c.path));
     const rms = activations?.rms[path], calls = activations?.calls[path];
@@ -109,6 +109,7 @@ export async function createArchitecture(source) {
   }
 
   render();
+  inspect("");  // start on the whole model rather than an empty panel
   return {
     async showStep(seq) {
       if (activationSeq === seq) return;

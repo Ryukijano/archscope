@@ -23,8 +23,16 @@ function pathPlot(chunk, paths) {
   return `${svg}</svg>`;
 }
 
-function dimensionPlot(chunk) {
-  // every action dimension over the chunk's steps
+const columnColor = (d, n) => `hsl(${Math.round((d * 360) / n)} 45% 42%)`;
+
+function columnLegend(chunk, names) {
+  // each action column's name, colour, and its value at the first step
+  return `<div class="cols">${chunk[0].map((v, d) => `<span title="${esc(names[d] || `column ${d}`)}"><i style="background:${columnColor(d, chunk[0].length)}"></i>` +
+    `<b>${esc(names[d] || `[${d}]`)}</b><em>${v.toFixed(3)}</em></span>`).join("")}</div>`;
+}
+
+function dimensionPlot(chunk, names) {
+  // every action column over the chunk's steps
   const { width: W, height: H, pad } = PLOT;
   const values = chunk.flat();
   const low = Math.min(...values), high = Math.max(...values), range = Math.max(high - low, 1e-6);
@@ -33,20 +41,21 @@ function dimensionPlot(chunk) {
   let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%"><text x="4" y="12">${high.toFixed(3)}</text>` +
     `<text x="4" y="${H - 4}">${low.toFixed(3)}</text><text x="${W - 60}" y="${H - 4}">step →</text>`;
   chunk[0].forEach((_, d) => {
-    const hue = Math.round((d * 360) / chunk[0].length);
     const line = chunk.map((row, i) => `${x(i).toFixed(1)},${y(row[d]).toFixed(1)}`).join(" ");
-    svg += `<polyline points="${line}" fill="none" stroke="hsl(${hue} 45% 45%)" stroke-width="1.5"><title>dimension ${d}</title></polyline>`;
+    svg += `<polyline points="${line}" fill="none" stroke="${columnColor(d, chunk[0].length)}" stroke-width="1.5"><title>${esc(names[d] || `column ${d}`)}</title></polyline>`;
   });
   return `${svg}</svg>`;
 }
 
 function summary(step) {
-  if (step.kind !== "action") return step.text.trim();
-  return step.tokens.length ? step.tokens.join(" ") : `${step.chunk.length}-step chunk`;
+  const end = step.success ? " · task solved" : step.ended ? " · episode over" : "";
+  if (step.kind !== "action") return step.text.trim() + end;
+  return (step.tokens.length ? step.tokens.join(" ") : `${step.chunk.length} actions`) + end;
 }
 
 export function createSteps(config, onSelect) {
   const policy = config.policy;
+  const actionNames = config.station.actions || [];
   const labels = Object.fromEntries(config.station.cameras.map((c) => [c.key, c.label || c.key]));
   const sizes = Object.fromEntries(config.station.cameras.map((c) => [c.key, [c.width, c.height]]));
   let steps = [], selected = null, follow = true, showDepth = false;
@@ -60,7 +69,7 @@ export function createSteps(config, onSelect) {
   function renderList() {
     $("steps").innerHTML = steps.map((s) =>
       `<li data-seq="${s.seq}" class="${s.seq === selected ? "sel" : ""}"><span class="seq">${s.seq}</span>` +
-      `<span class="badge ${s.kind}">${s.kind}</span><span class="snip">${esc(summary(s))}</span></li>`).join("");
+      `<span class="badge ${s.success ? "success" : s.kind}">${s.success ? "solved" : s.kind}</span><span class="snip">${esc(summary(s))}</span></li>`).join("");
     $("steps").querySelectorAll("li").forEach((li) => { li.onclick = () => { follow = false; select(+li.dataset.seq); }; });
   }
 
@@ -77,7 +86,7 @@ export function createSteps(config, onSelect) {
       const src = showDepth && depthFrames[key] ? depthFrames[key] : step.frames[key];
       const what = showDepth && depthFrames[key] ? "depth" : "camera";
       return `<div class="cam"><div style="position:relative" data-cam="${esc(key)}"><img src="${src}" alt="${esc(labels[key])} ${what}, step ${step.seq}">${boxes}</div>` +
-        `<div class="label">${esc(labels[key])} · ${esc(key)}${what === "depth" ? " · depth: near is light" : ""}</div></div>`;
+        `<div class="label">${esc(labels[key])}${labels[key] === key ? "" : ` · ${esc(key)}`}${what === "depth" ? " · depth: near is light" : ""}</div></div>`;
     }).join("");
     if (!step.tracks_url) return;
     loadTracks(step.tracks_url).then(({ groups }) => {
@@ -92,15 +101,19 @@ export function createSteps(config, onSelect) {
   function renderDetail(step) {
     const hint = policy.turns[step.kind] || "";
     const legend = policy.paths.map((p, k) => `<span><i style="background:${ARM_COLORS[k % ARM_COLORS.length]}"></i>${esc(p.name)}</span>`).join("");
-    const plot = step.kind !== "action" ? "" : `<div class="legend">${legend}</div>${policy.paths.length ? pathPlot(step.chunk, policy.paths) : dimensionPlot(step.chunk)}`;
+    const plot = step.kind !== "action" ? "" : policy.paths.length
+      ? `<div class="legend">${legend}</div>${pathPlot(step.chunk, policy.paths)}`
+      : `<h3 class="sub-h">Actions <span class="hint">each column over the ${step.chunk.length} steps; values at the first step</span></h3>` +
+        `${dimensionPlot(step.chunk, actionNames)}${columnLegend(step.chunk, actionNames)}`;
+    const outcome = step.success ? `<span class="outcome ok">task solved</span>` : step.ended ? `<span class="outcome end">episode over</span>` : "";
     const rows = [
       ...Object.entries(step.moved).map(([arm, d]) => [`moved ${arm}`, `${d.map((v) => (v * 100).toFixed(1)).join(", ")} cm`]),
       ...Object.entries(step.timings).map(([k, v]) => [k.replace(/_ms$/, ""), formatMs(v)]),
       ...Object.entries(step.inputs).map(([k, v]) => [k.replace(/_/g, " "), v]),
     ];
-    $("detail").innerHTML = `<h2>Step ${step.seq} · <span class="badge ${step.kind}">${step.kind}</span></h2>` +
+    $("detail").innerHTML = `<h2>Step ${step.seq} · <span class="badge ${step.kind}">${step.kind}</span>${outcome}</h2>` +
       (hint ? `<div class="hint">${esc(hint)}</div>` : "") +
-      (step.tokens.length ? `<div class="tokens">${step.tokens.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : "") +
+      (step.tokens.length ? `<h3 class="sub-h">Action tokens</h3><div class="tokens">${step.tokens.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : "") +
       (step.text ? `<div class="reason">${esc(step.text)}</div>` : "") + plot +
       (step.tracks?.length ? `<h3 class="sub-h">Tracks <span class="hint">drawn on the camera frames and the scene</span></h3><div class="legend">${tracksLegend(step.tracks)}</div>` : "") +
       `<dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
