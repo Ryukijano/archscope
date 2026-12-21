@@ -58,6 +58,9 @@ async function main() {
   const steps = createSteps(config, (step) => {
     if (step.has_activations && architecture) architecture.showStep(step.seq);
     scene.showTracks(step);
+  }, () => {
+    architecture?.clear();
+    scene.showTracks({});
   });
 
   async function poll() {
@@ -69,7 +72,7 @@ async function main() {
     $("run").disabled = busy || config.problems.length > 0;
     $("stop").disabled = !busy;
     scene.setBusy(busy);
-    steps.update(episode.steps);
+    steps.update(episode.steps, busy);
   }
 
   $("run").onclick = async () => {

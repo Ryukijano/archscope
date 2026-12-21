@@ -53,12 +53,12 @@ function summary(step) {
   return (step.tokens.length ? step.tokens.join(" ") : `${step.chunk.length} actions`) + end;
 }
 
-export function createSteps(config, onSelect) {
+export function createSteps(config, onSelect, onClear) {
   const policy = config.policy;
   const actionNames = config.station.actions || [];
   const labels = Object.fromEntries(config.station.cameras.map((c) => [c.key, c.label || c.key]));
   const sizes = Object.fromEntries(config.station.cameras.map((c) => [c.key, [c.width, c.height]]));
-  let steps = [], selected = null, follow = true, showDepth = false;
+  let steps = [], selected = null, follow = true, showDepth = false, shown = false;
   $("depth-toggle").onclick = () => {
     showDepth = !showDepth;
     $("depth-toggle").textContent = showDepth ? "colour" : "depth";
@@ -123,16 +123,30 @@ export function createSteps(config, onSelect) {
     const step = steps.find((s) => s.seq === seq);
     if (!step) return;
     selected = seq;
+    shown = true;
     renderList();
     renderCameras(step);
     renderDetail(step);
     onSelect(step);
   }
 
+  // A new episode starts with no steps: drop the previous episode's frames, detail, tracks and activations.
+  function clear(busy) {
+    shown = false;
+    $("seen-step").textContent = "";
+    $("depth-toggle").hidden = true;
+    $("cams").innerHTML = "";
+    $("detail").innerHTML = `<h2>Step</h2><p class="empty">${busy ? "The first step appears when the policy finishes its turn." : "Run a task, then select a step."}</p>`;
+    onClear();
+  }
+
   return {
-    update(latest) {
+    update(latest, busy) {
       steps = latest;
-      if (!steps.length) selected = null;
+      if (!steps.length) {
+        selected = null;
+        if (shown) clear(busy);
+      }
       renderList();
       const last = steps[steps.length - 1];
       if (last && (follow || selected === null) && last.seq !== selected) select(last.seq);

@@ -119,5 +119,12 @@ export async function createArchitecture(source) {
       render();
       if (inspected) inspect(inspected);
     },
+    clear() {
+      activations = null;
+      activationSeq = null;
+      $("heat-hint").textContent = "Run a task to see how strongly each part of the network responds at each step.";
+      render();
+      if (inspected) inspect(inspected);
+    },
   };
 }
