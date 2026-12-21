@@ -11,6 +11,13 @@ export function createScene(config) {
   const station = config.station;
   const home = { target: [0.42, 0, 0.82], dist: 1.69, yaw: -42.9, pitch: 23.7, ...station.view };
   const camera = structuredClone(home);
+  let ended = false;
+  function applyDisabled() {
+    // while the policy drives nothing is manual; after an episode ends only a reset is
+    document.querySelectorAll("[data-manual]").forEach((el) => {
+      el.disabled = busy || (ended && el.id !== "sim-reset") || (el.id === "sim-step" && !station.can_hold);
+    });
+  }
   let busy = false, viewPending = false, streaming = false, arm = station.arms[0], stepM = 0.02, picked = null, bodies = [];
   let viewGeometry = null, geometryStale = true, shownTracks = [], shownSeq = null;
 
@@ -131,6 +138,7 @@ export function createScene(config) {
 
   // --- simulation ---
   function bindSimulation() {
+    $("sim-free").closest("label").hidden = station.can_free_run === false;
     $("sim-reset").onclick = async () => { if (await act("/api/sim/reset")) { $("sim-free").checked = false; refreshAll(); } };
     $("sim-step").onclick = async () => { if (await act("/api/sim/step", { seconds: 0.5 })) refreshAll(); };
     $("sim-free").onchange = async (e) => { if (!(await act("/api/sim/free_run", { on: e.target.checked }))) e.target.checked = false; };
@@ -138,10 +146,15 @@ export function createScene(config) {
 
   // --- robot ---
   function showRobot(state) {
+    ended = state.ended;
+    applyDisabled();
     $("readout").textContent = Object.entries(state.arms).map(([name, a]) =>
       `${name.padEnd(6)} x ${(a.pos[0] * 100).toFixed(1).padStart(6)}  y ${(a.pos[1] * 100).toFixed(1).padStart(6)}  ` +
       `z ${(a.pos[2] * 100).toFixed(1).padStart(6)} cm  grip ${a.gripper.toFixed(2)}`).join("\n");
-    $("sim-time").textContent = `sim time ${state.sim_time.toFixed(2)} s · ${state.free_run ? "running" : "paused"}`;
+    $("sim-time").textContent = state.ended
+      ? `episode over${state.success ? ", task solved" : ""}: reset the scene to take control`
+      : `sim time ${state.sim_time.toFixed(2)} s · ${state.free_run ? "running" : "paused"}`;
+    $("sim-time").classList.toggle("alert", state.ended);
   }
 
   async function refreshRobot() {
@@ -239,7 +252,7 @@ export function createScene(config) {
     },
     setBusy(value) {
       busy = value;
-      document.querySelectorAll("[data-manual]").forEach((el) => { el.disabled = value; });
+      applyDisabled();
     },
   };
 }

@@ -143,7 +143,7 @@ def _refusal(config: Any) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from archscope.robot import policy_host
+    from archscope.robot.policy_host import add_serve_options, serve_policy
 
     parser = argparse.ArgumentParser(prog="archscope lerobot policy", description="Serve a LeRobot policy.")
     parser.add_argument("path", help="Hub id or local checkpoint, e.g. lerobot/smolvla_libero")
@@ -152,10 +152,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--revision")
     parser.add_argument("--device", help="cuda, cpu or mps; default: the checkpoint's")
-    known, rest = parser.parse_known_args(argv)
-    rename = dict(pair.split("=", 1) for pair in known.rename)
-    make = lambda: LeRobotPolicy(known.path, rename=rename, revision=known.revision, device=known.device)
-    policy_host.serve(make, rest, prog="archscope lerobot policy")
+    add_serve_options(parser)
+    args = parser.parse_args(argv)
+    rename = dict(pair.split("=", 1) for pair in args.rename)
+    make = lambda: LeRobotPolicy(args.path, rename=rename, revision=args.revision, device=args.device)
+    serve_policy(make, args, parser)
 
 
 if __name__ == "__main__":

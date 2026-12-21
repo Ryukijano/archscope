@@ -121,23 +121,16 @@ class RemotePolicy:
         )
 
 
-def serve(make: Callable[[], Policy], argv: list[str] | None = None, prog: str = "archscope policy") -> None:
-    """Build a policy with ``make`` and serve it, with the port, address and key options of ``archscope policy``.
-    The key is checked before the policy is built, so a wrong key fails before a model loads."""
-    parser = argparse.ArgumentParser(prog=prog)
-    _serve_options(parser)
-    args = parser.parse_args(argv)
-    _serve(make, args, parser)
-
-
-def _serve_options(parser: argparse.ArgumentParser) -> None:
+def add_serve_options(parser: argparse.ArgumentParser) -> None:
+    """The port, address, key and warm-up options every policy server takes."""
     parser.add_argument("--port", type=int, default=8797)
     parser.add_argument("--host", default=LOOPBACK, help="address to listen on; 0.0.0.0 for every interface")
     parser.add_argument("--key", default="default", help="default, env:NAME, file:PATH or saved:NAME")
     parser.add_argument("--no-warmup", action="store_true")
 
 
-def _serve(make: Callable[[], Policy], args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+def serve_policy(make: Callable[[], Policy], args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Check the key, then build the policy with ``make`` and serve it; a wrong key fails before a model loads."""
     try:
         secret = KeyRef.parse(args.key).resolve()
     except ConnectorError as exc:
@@ -154,9 +147,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "spec", help="module:Class or path/to/file.py:Class implementing archscope.robot.interfaces.Policy"
     )
-    _serve_options(parser)
+    add_serve_options(parser)
     args = parser.parse_args(argv)
-    _serve(lambda: load_object(args.spec)(), args, parser)
+    serve_policy(lambda: load_object(args.spec)(), args, parser)
 
 
 if __name__ == "__main__":

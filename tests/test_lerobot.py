@@ -7,7 +7,9 @@ and its simulators.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import math
 import threading
 import types
@@ -98,6 +100,20 @@ class RobotAdapter(unittest.TestCase):
         self.assertEqual(robot.poses(np.zeros(2)), {})
         with self.assertRaises(NotImplementedError):
             robot.hold(np.zeros(2))
+
+
+class CommandLine(unittest.TestCase):
+    def test_the_lerobot_commands_reach_their_own_options(self) -> None:
+        from archscope import cli
+
+        for part, option in (("station", "--task-id"), ("policy", "--rename")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as exit_:
+                cli.main(["lerobot", part, "--help"])
+            self.assertEqual(exit_.exception.code, 0)
+            self.assertIn(f"archscope lerobot {part}", out.getvalue())
+            self.assertIn(option, out.getvalue())
+            self.assertIn("--key", out.getvalue())
 
 
 class PolicyRefusals(unittest.TestCase):

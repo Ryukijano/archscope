@@ -79,6 +79,7 @@ class FakeStation(Station):
         )
 
     def reset(self, full: bool = False) -> RobotState:
+        self.ended = False  # a test sets it to stand for a simulator that has ended its episode
         self.joints = HOME.copy()
         self.held: dict[str, str] = {}
         if full:
@@ -88,7 +89,7 @@ class FakeStation(Station):
         return self.state()
 
     def state(self) -> RobotState:
-        return RobotState(joints=self.joints.copy(), sim_time=self.time, free_run=self.free_run)
+        return RobotState(joints=self.joints.copy(), sim_time=self.time, free_run=self.free_run, ended=self.ended)
 
     def observe(self, depth: tuple[str, ...] = ()) -> Observation:
         unknown = set(depth) - {CAMERA.key}

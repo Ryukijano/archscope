@@ -11,6 +11,12 @@ license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "pillow>=9"]
 
+[project.urls]
+Homepage = "https://github.com/Ryukijano/archscope"
+Source = "https://github.com/Ryukijano/archscope"
+Issues = "https://github.com/Ryukijano/archscope/issues"
+Demo = "https://huggingface.co/spaces/Ryukijano/archscope"
+
 [project.optional-dependencies]
 torch = ["torch>=2.1"]
 hf = ["torch>=2.1", "transformers>=4.45"]

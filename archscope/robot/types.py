@@ -116,6 +116,8 @@ class StationInfo:
     embodiment: str = ""
     view: dict[str, Any] = field(default_factory=dict)
     actions: tuple[str, ...] = ()  # what each action column means, when the station knows
+    can_free_run: bool = True  # physics can run on its own; LeRobot simulators advance only when given actions
+    can_hold: bool = True  # the station can step time with the robot held still
 
 
 @dataclass(frozen=True)

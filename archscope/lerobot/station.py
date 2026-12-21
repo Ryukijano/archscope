@@ -106,6 +106,8 @@ class LeRobotStation(Station):
             suggested_prompt=self.task_text,
             embodiment=EMBODIMENT,
             view=self.scene.home() if self.scene else {},
+            can_free_run=False,
+            can_hold=bool(self.robot.hold),
         )
 
     def _state(self) -> RobotState:
@@ -172,7 +174,8 @@ class LeRobotStation(Station):
 
     def set_body(self, name: str, pos: list[float]) -> None:
         self._scene().set_body(name, pos)
-        self.step(self.control_dt)  # one held step, so the next observation shows the move
+        if self.robot.hold:
+            self.step(self.control_dt)  # one held step, so the next observation shows the move
 
     def view(self, quality: int = 80) -> bytes:
         from PIL import Image

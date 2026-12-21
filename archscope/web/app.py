@@ -128,10 +128,12 @@ class App:
             "joints": state.joints.round(4).tolist(),
             "sim_time": state.sim_time,
             "free_run": state.free_run,
+            "success": state.success,
+            "ended": state.ended,
         }
 
     def jog(self, arm: str, delta: list[float], grip: float | None) -> dict[str, Any]:
-        robot = self._require_idle_robot()
+        robot = self._require_controllable()
         if not robot.embodiment.can_jog:
             raise ConflictError("this robot adapter does not support jogging")
         if arm not in robot.embodiment.arms:
@@ -155,7 +157,9 @@ class App:
         return self.robot_state()
 
     def set_free_run(self, on: bool) -> dict[str, Any]:
-        robot = self._require_idle_robot() if on else self._require_robot()
+        robot = self._require_controllable() if on else self._require_robot()
+        if on and not robot.embodiment.info.can_free_run:
+            raise ConflictError("this simulator advances only when given actions; use step instead")
         robot.station.set_free_run(on)
         return self.robot_state()
 
@@ -166,7 +170,10 @@ class App:
         return self.robot_state()
 
     def advance(self, seconds: float) -> dict[str, Any]:
-        self._require_idle_robot().station.step(float(np.clip(seconds, *SIM_STEP_LIMITS)))
+        robot = self._require_controllable()
+        if not robot.embodiment.info.can_hold:
+            raise ConflictError("this station cannot hold the robot still, so it cannot step time on its own")
+        robot.station.step(float(np.clip(seconds, *SIM_STEP_LIMITS)))
         return self.robot_state()
 
     def bodies(self) -> list[Any]:
@@ -185,7 +192,7 @@ class App:
         self._require_robot().station.set_view(eye, target)
 
     def move_body(self, name: str, pos: list[float]) -> None:
-        station = self._require_idle_robot().station
+        station = self._require_controllable().station
         names = [b.name for b in station.bodies()]
         if name not in names:
             raise BadRequestError(f"no object named {name!r}; objects: {names}")
@@ -193,7 +200,7 @@ class App:
 
     def shuffle(self, seed: int | None) -> list[Any]:
         """Scatter the loose objects over the area they already occupy, at least 10 cm apart, then let them settle."""
-        station = self._require_idle_robot().station
+        station = self._require_controllable().station
         bodies = station.bodies()
         if not bodies:
             return []
@@ -209,7 +216,8 @@ class App:
                 spot = rng.uniform(low, high)
             placed.append(spot)
             station.set_body(body.name, [float(spot[0]), float(spot[1]), body.pos[2] + 0.01])
-        station.step(0.5)
+        if self._require_robot().embodiment.info.can_hold:
+            station.step(0.5)
         return station.bodies()
 
     def _require_parts(self) -> tuple[ConnectedRobot, ConnectedPolicy]:
@@ -226,3 +234,10 @@ class App:
         if self.episode.active:
             raise ConflictError("the policy is driving right now; stop the episode to take control")
         return self._require_robot()
+
+    def _require_controllable(self) -> ConnectedRobot:
+        """Idle, and in an episode that has not ended: a finished episode takes no more actions until a reset."""
+        robot = self._require_idle_robot()
+        if robot.station.state().ended:
+            raise ConflictError("the episode is over; reset the scene to take control again")
+        return robot

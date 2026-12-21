@@ -1,5 +1,6 @@
 """The app on the fake station: policies with different action spaces, the remote path, and the HTTP API."""
 
+import dataclasses
 import json
 import os
 import tempfile
@@ -192,6 +193,30 @@ class HttpTest(unittest.TestCase):
         status, body = self.json("/api/jog", {"arm": "left", "delta": [0.03, 0, 0]})
         self.assertEqual(status, 200, body)
         np.testing.assert_allclose(np.subtract(body["arms"]["left"]["pos"], before), [0.03, 0, 0], atol=0.004)
+
+    def test_after_the_episode_ends_only_a_reset_is_allowed(self):
+        self.app.robot.station.ended = True
+        for path, body in (
+            ("/api/jog", {"arm": "left", "delta": [0.01, 0, 0]}),
+            ("/api/body", {"name": "red_block", "pos": [0.3, 0.1, 0.02]}),
+            ("/api/sim/step", {"seconds": 0.5}),
+            ("/api/shuffle", {}),
+        ):
+            status, reply = self.json(path, body)
+            self.assertEqual(status, 409, path)
+            self.assertIn("reset the scene", reply["error"])
+        self.assertTrue(self.json("/api/robot")[1]["ended"])
+        self.assertEqual(self.json("/api/sim/reset", {})[0], 200)
+        self.assertEqual(self.json("/api/jog", {"arm": "left", "delta": [0.01, 0, 0]})[0], 200)
+
+    def test_a_station_that_cannot_run_freely_or_hold_says_so(self):
+        info = self.app.robot.embodiment.info
+        self.app.robot.embodiment.info = dataclasses.replace(info, can_free_run=False, can_hold=False)
+        status, reply = self.json("/api/sim/free_run", {"on": True})
+        self.assertEqual(status, 409)
+        self.assertIn("only when given actions", reply["error"])
+        self.assertEqual(self.json("/api/sim/step", {"seconds": 0.5})[0], 409)
+        self.assertEqual(self.json("/api/config")[1]["station"]["can_free_run"], False)
 
     def test_manual_control_is_refused_while_the_policy_drives(self):
         self.json("/api/run", {"prompt": "push", "chunks": 200})

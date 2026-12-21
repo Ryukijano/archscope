@@ -2,7 +2,7 @@
 
 See inside a robot policy while it runs. Any [LeRobot](https://github.com/huggingface/lerobot) checkpoint runs in any LeRobot simulator with no code; any other PyTorch policy needs a small adapter.
 
-![ACT driving LeRobot's ALOHA simulator: the scene, the camera frame ACT saw, its 14 action columns over the chunk, and the step that solved the task](docs/demo.png)
+![ACT driving LeRobot's ALOHA simulator: the scene, the camera frame ACT saw, its 14 action columns over the chunk, and the step that solved the task](https://raw.githubusercontent.com/Ryukijano/archscope/main/docs/demo.png)
 
 archscope has two parts:
 
@@ -73,7 +73,7 @@ The model is built on PyTorch's meta device, so only `config.json` is fetched. T
 
 The same structure in the browser, here for the Ora example during one step. Repeated stacks are drawn as rows of layers, the full-attention layers are drawn in gold, and the shade of each module shows its output RMS on that step:
 
-![The architecture view for Ora: embedding, 27 vision blocks, the patch merger, 32 language layers in eight groups of four, the final norm and the output head, with layer 16 open in the inspector](docs/architecture.png)
+![The architecture view for Ora: embedding, 27 vision blocks, the patch merger, 32 language layers in eight groups of four, the final norm and the output head, with layer 16 open in the inspector](https://raw.githubusercontent.com/Ryukijano/archscope/main/docs/architecture.png)
 
 For a module you already have:
 
@@ -94,7 +94,7 @@ Any LeRobot checkpoint loads by its Hub id, and any LeRobot simulator by its env
 
 One turn on the page is one refill of the policy's action queue: `select_action` is called `n_action_steps` times on one observation, which is exactly what `lerobot-eval` executes before the policy looks again. Policies that read an observation history (`n_obs_steps > 1`, such as Diffusion Policy) or ensemble a new chunk every step are refused with the reason instead of being run differently.
 
-[`scripts/lerobot_parity.py`](scripts/lerobot_parity.py) checks this claim for a checkpoint: it runs `lerobot-eval` and the same episodes through archscope, compares the success counts, and checks that the first batch the policy receives is identical. The results in the table above come from it.
+[`scripts/lerobot_parity.py`](https://github.com/Ryukijano/archscope/blob/main/scripts/lerobot_parity.py) checks this claim for a checkpoint: it runs `lerobot-eval` and the same episodes through archscope, compares the success counts, and checks that the first batch the policy receives is identical. The results in the table above come from it.
 
 For the camera, jog and object controls, archscope reaches into the simulator's MuJoCo model: LIBERO, ALOHA and Meta-World are supported. The view camera is MuJoCo's free camera, so moving it changes nothing the policy sees. Jogging is available where the actions are end-effector deltas (LIBERO).
 
@@ -154,30 +154,30 @@ archscope policy my_policy.py:MyPolicy --port 8797                              
 archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797  # in the robot's environment
 ```
 
-The station, the policy and the simulator's stream can run on other machines. [docs/connectors.md](docs/connectors.md) specifies how the app links to them: the connector file, keys, and the handshake. The app's Connections panel edits the same file.
+The station, the policy and the simulator's stream can run on other machines. [docs/connectors.md](https://github.com/Ryukijano/archscope/blob/main/docs/connectors.md) specifies how the app links to them: the connector file, keys, and the handshake. The app's Connections panel edits the same file.
 
-A **robot adapter** (`Embodiment` in [`archscope/robot/interfaces.py`](archscope/robot/interfaces.py)) maps joints to the policy's state and plans an action chunk into joint targets. It can also support jogging the grippers by hand. A **station** is a simulator behind the `Station` interface in the same file. `archscope.isaac.server` implements it for Isaac Sim, so for Isaac you supply only the scene. [docs/architecture.md](docs/architecture.md) shows how the pieces connect.
+A **robot adapter** (`Embodiment` in [`archscope/robot/interfaces.py`](https://github.com/Ryukijano/archscope/blob/main/archscope/robot/interfaces.py)) maps joints to the policy's state and plans an action chunk into joint targets. It can also support jogging the grippers by hand. A **station** is a simulator behind the `Station` interface in the same file. `archscope.isaac.server` implements it for Isaac Sim, so for Isaac you supply only the scene. [docs/architecture.md](https://github.com/Ryukijano/archscope/blob/main/docs/architecture.md) shows how the pieces connect.
 
 ## 4. Worked example: Ora on two YAM arms in Isaac Sim
 
-[`examples/ora_yam/`](examples/ora_yam/) runs [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), a 9.4B vision-language-action model, on a bimanual YAM station in Isaac Sim, using Ora's own kinematics. Each turn shows Ora's written plan or its five action tokens, the decoded gripper paths, and every module's activations. When the plan names an object, the box Ora gave is drawn on the camera frame:
+[`examples/ora_yam/`](https://github.com/Ryukijano/archscope/tree/main/examples/ora_yam/) runs [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), a 9.4B vision-language-action model, on a bimanual YAM station in Isaac Sim, using Ora's own kinematics. Each turn shows Ora's written plan or its five action tokens, the decoded gripper paths, and every module's activations. When the plan names an object, the box Ora gave is drawn on the camera frame:
 
-![The three camera frames Ora read on its first turn, with "brown bottle" boxed on the overhead camera](docs/ora-cameras.png)
+![The three camera frames Ora read on its first turn, with "brown bottle" boxed on the overhead camera](https://raw.githubusercontent.com/Ryukijano/archscope/main/docs/ora-cameras.png)
 
-Once it is set up, `./run.sh up` starts the simulator, the model and the app together. See [its README](examples/ora_yam/README.md).
+Once it is set up, `./run.sh up` starts the simulator, the model and the app together. See [its README](https://github.com/Ryukijano/archscope/blob/main/examples/ora_yam/README.md).
 
 ## 5. The Hugging Face Space
 
-[`space/`](space/) is the ZeroGPU Space. It runs the Ora adapter, because a ZeroGPU Space holds one large model; another policy needs its own Space. `python space/build.py` assembles it in `dist/space` with this package and the Ora adapter. Run `python app.py` there to try it on your own GPU before uploading.
+[`space/`](https://github.com/Ryukijano/archscope/tree/main/space/) is the ZeroGPU Space. It runs the Ora adapter, because a ZeroGPU Space holds one large model; another policy needs its own Space. `python space/build.py` assembles it in `dist/space` with this package and the Ora adapter. Run `python app.py` there to try it on your own GPU before uploading.
 
-![The Space after an action turn: the three input frames, the action tokens and timings, and the planned gripper paths](docs/space.png)
+![The Space after an action turn: the three input frames, the action tokens and timings, and the planned gripper paths](https://raw.githubusercontent.com/Ryukijano/archscope/main/docs/space.png)
 
 On ZeroGPU an action turn takes about 3 s and a written plan about 10 s. The first turn after the Space starts takes 40–60 s while the kernels compile, so it asks for 90 s of GPU time; later turns ask for 30 s (act) or 45 s (plan).
 
 ## Security
 
 - The web app, policy servers and station servers bind `127.0.0.1` unless you pass `--host`.
-- Every link between processes starts with a challenge-response on a shared key, so the key itself is never sent. Traffic after that is not encrypted. [docs/connectors.md](docs/connectors.md) has the details.
+- Every link between processes starts with a challenge-response on a shared key, so the key itself is never sent. Traffic after that is not encrypted. [docs/connectors.md](https://github.com/Ryukijano/archscope/blob/main/docs/connectors.md) has the details.
 - Messages between processes are JSON plus raw array bytes. Nothing is unpickled.
 - The web app has no login. From another machine, changing its connections needs the app's key; everything else, including running the robot, does not. Only open it to networks you trust.
 

@@ -239,10 +239,11 @@ def _key(args: argparse.Namespace) -> None:
 
 
 def _demo(args: argparse.Namespace) -> None:
-    from importlib.util import find_spec
+    from archscope.lerobot import choose_mujoco_renderer, lerobot_missing
 
-    if find_spec("lerobot") is None:
-        sys.exit('archscope demo runs a LeRobot checkpoint: pip install "archscope[lerobot]"')
+    if lerobot_missing():
+        sys.exit(f"archscope demo runs a LeRobot checkpoint. {lerobot_missing()}")
+    choose_mujoco_renderer()
     import torch
 
     from archscope.connectors import Role
@@ -287,6 +288,20 @@ def main(argv: list[str] | None = None) -> None:
         serve_policy(forwarded + (["--no-warmup"] if args.no_warmup else []))
     elif args.command == "demo":
         _demo(args)
+    elif args.command == "lerobot":
+        from archscope.lerobot import choose_mujoco_renderer, lerobot_missing
+
+        if lerobot_missing() and not {"-h", "--help"} & set(args.rest):
+            sys.exit(lerobot_missing())
+        choose_mujoco_renderer()
+        if args.part == "station":
+            from archscope.lerobot.station import main as serve_station
+
+            serve_station(args.rest)
+        else:
+            from archscope.lerobot.policy import main as serve_lerobot_policy
+
+            serve_lerobot_policy(args.rest)
     elif args.command == "serve":
         _serve(args)
     elif args.command == "connectors":
