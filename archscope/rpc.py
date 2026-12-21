@@ -5,10 +5,10 @@ environments, so nothing is pickled. Each frame is a JSON header followed by
 raw binary buffers; numpy arrays and bytes travel as buffers, dataclasses as
 dicts of their fields.
 
-A connection opens with a challenge: the server sends a random nonce, the
-client answers with an HMAC of it under the shared key, and the server replies
-``ok`` or ``unauthorized``. The key itself never crosses the network; the
-traffic after the handshake is not encrypted. Servers bind 127.0.0.1 unless
+A connection opens with a challenge in both directions: each end sends a
+random nonce and proves, with an HMAC over both nonces, that it holds the
+shared key. The key itself never crosses the network; the traffic after the
+handshake is not encrypted. Servers bind 127.0.0.1 unless
 told otherwise. docs/connectors.md specifies the handshake.
 """
 
@@ -56,23 +56,31 @@ class ProtocolError(ConnectionError):
     """The other end does not speak this version of the archscope protocol."""
 
 
-def _mac(secret: bytes, nonce: str) -> str:
-    return hmac.new(secret, f"archscope-rpc-{PROTOCOL}:{nonce}".encode(), hashlib.sha256).hexdigest()
+def _mac(secret: bytes, side: str, server_nonce: str, client_nonce: str) -> str:
+    message = f"archscope-rpc-{PROTOCOL}:{side}:{server_nonce}:{client_nonce}".encode()
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()
+
+
+def _is_nonce(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 32 and all(c in "0123456789abcdef" for c in value)
 
 
 def handshake(sock: socket.socket, secret: bytes) -> None:
-    """Client side: answer the server's challenge, then wait for its verdict."""
+    """Client side: prove this end holds the key, then check that the server holds it too."""
     sock.settimeout(HANDSHAKE_TIMEOUT_S)
     try:
         hello = receive(sock, HELLO_BYTES)
     except TimeoutError:
         raise ProtocolError("no handshake from the server: it is not archscope, or an archscope before 0.2") from None
-    if not isinstance(hello, dict) or hello.get("archscope_rpc") != PROTOCOL or not isinstance(hello.get("nonce"), str):
+    if not isinstance(hello, dict) or hello.get("archscope_rpc") != PROTOCOL or not _is_nonce(hello.get("nonce")):
         raise ProtocolError(f"the server does not speak archscope protocol {PROTOCOL}: {str(hello)[:80]}")
-    send(sock, {"mac": _mac(secret, hello["nonce"])})
+    server_nonce, client_nonce = hello["nonce"], secrets.token_hex(16)
+    send(sock, {"mac": _mac(secret, "client", server_nonce, client_nonce), "nonce": client_nonce})
     verdict = receive(sock, HELLO_BYTES)
     if not isinstance(verdict, dict) or not verdict.get("ok"):
         raise UnauthorizedError("the server refused this key")
+    if not hmac.compare_digest(str(verdict.get("mac", "")), _mac(secret, "server", server_nonce, client_nonce)):
+        raise UnauthorizedError("the server accepted the connection but could not prove it holds this key")
     sock.settimeout(None)
 
 
@@ -181,22 +189,28 @@ def _answer(target: object, methods: frozenset[str], message: dict) -> dict:
 
 
 def _authenticate(sock: socket.socket, secret: bytes, log: Callable[[str], None]) -> bool:
-    """Server side: challenge the client and tell it the verdict either way.
+    """Server side: challenge the client, and on success prove this end holds the key too.
 
     Only a wrong answer is logged; a client that closes without answering (a port probe) is not.
     """
-    nonce = secrets.token_hex(16)
+    server_nonce = secrets.token_hex(16)
     try:
         sock.settimeout(HANDSHAKE_TIMEOUT_S)
-        send(sock, {"archscope_rpc": PROTOCOL, "nonce": nonce})
+        send(sock, {"archscope_rpc": PROTOCOL, "nonce": server_nonce})
         answer = receive(sock, HELLO_BYTES)
     except (OSError, ValueError):
         return False
-    ok = isinstance(answer, dict) and hmac.compare_digest(str(answer.get("mac", "")), _mac(secret, nonce))
+    client_nonce = str(answer.get("nonce")) if isinstance(answer, dict) else ""
+    ok = _is_nonce(client_nonce) and hmac.compare_digest(
+        str(answer.get("mac", "")), _mac(secret, "client", server_nonce, client_nonce)
+    )
     if not ok:
         log("refused a client with the wrong key")
     try:
-        send(sock, {"ok": True} if ok else {"error": "unauthorized"})
+        if ok:
+            send(sock, {"ok": True, "mac": _mac(secret, "server", server_nonce, client_nonce)})
+        else:
+            send(sock, {"error": "unauthorized"})
         sock.settimeout(None)
     except OSError:
         return False

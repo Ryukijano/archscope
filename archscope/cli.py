@@ -6,7 +6,8 @@ archscope demo                               # fake robot and demo policy, no GP
 archscope policy my_policy.py:MyPolicy       # serve a policy (often from its own Python environment)
 archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797
 archscope connectors check                   # test every link in the connector file
-archscope key show                           # this user's key, for the other end of a link
+archscope key show                           # this user's link key, for the other end of a link
+archscope key app                            # the key another machine needs to change the app's connections
 """
 
 from __future__ import annotations
@@ -66,12 +67,13 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["check"])
     _connectors_option(p)
 
-    p = commands.add_parser("key", help="show this user's key, or write a new key file")
+    p = commands.add_parser("key", help="show a key, print the app's key, or write a new key file")
     keys = p.add_subparsers(dest="action", required=True)
     k = keys.add_parser("show", help="print a key and its fingerprint")
     k.add_argument("ref", nargs="?", default="default", help="default, env:NAME, file:PATH or saved:NAME")
     k = keys.add_parser("new", help="write a new key to a file only you can read")
     k.add_argument("file", type=Path)
+    keys.add_parser("app", help="print the key another machine sends to change the app's connections")
     return parser
 
 
@@ -115,7 +117,7 @@ def _view(args: argparse.Namespace) -> None:
 
 
 def _app(app_parts: dict, links, args: argparse.Namespace) -> None:
-    from archscope.connectors import default_key
+    from archscope.connectors import app_key
     from archscope.web.app import App
     from archscope.web.server import serve
 
@@ -124,7 +126,7 @@ def _app(app_parts: dict, links, args: argparse.Namespace) -> None:
     for state in links.status():
         if state["state"] != "not set":
             print(f"[archscope] {state['role']}: {state['state']} {state['address']} {state['detail']}".rstrip())
-    serve(app, args.host, args.port, args.open, links=links, app_key=default_key)
+    serve(app, args.host, args.port, args.open, links=links, app_key=app_key)
 
 
 def _serve(args: argparse.Namespace) -> None:
@@ -192,11 +194,16 @@ def _key(args: argparse.Namespace) -> None:
             f"wrote a new key to {args.file} (fingerprint {fingerprint(key.encode())}); refer to it as file:{args.file}"
         )
         return
+    if args.action == "app":
+        from archscope.connectors import app_key
+
+        print(app_key().decode())
+        return
     try:
         secret = KeyRef.parse(args.ref).resolve()
     except ConnectorError as exc:
         sys.exit(str(exc))
-    print(f"{secret.decode(errors='replace') if secret.isascii() else secret.hex()}")
+    print(secret.decode())
     print(f"fingerprint {fingerprint(secret)}", file=sys.stderr)
 
 

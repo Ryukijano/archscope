@@ -12,7 +12,8 @@ async function request(url, options) {
 }
 
 export const getJSON = (url) => request(url);
-export const postJSON = (url, body = {}, headers = {}) => request(url, { method: "POST", body: JSON.stringify(body), headers });
+export const postJSON = (url, body = {}, headers = {}) =>
+  request(url, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", ...headers } });
 
 export function formatCount(n) {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;

@@ -85,22 +85,42 @@ class RpcTest(unittest.TestCase):
         with self.assertRaises(rpc.UnauthorizedError):
             rpc.Proxy(("127.0.0.1", self.port), "echo", secret=b"asc_not-the-key").call("echo")
 
-    def test_the_key_never_crosses_the_wire(self):
+    def test_the_key_never_crosses_the_wire_and_the_server_proves_it_holds_it(self):
+        key = connectors.default_key()
         with socket.create_connection(("127.0.0.1", self.port)) as sock:
             hello = rpc.receive(sock)
             self.assertEqual(hello["archscope_rpc"], rpc.PROTOCOL)
-            answer = {"mac": rpc._mac(connectors.default_key(), hello["nonce"])}
-            self.assertNotIn(connectors.default_key().decode(), str(answer))
+            mine = "ab" * 16
+            answer = {"mac": rpc._mac(key, "client", hello["nonce"], mine), "nonce": mine}
+            self.assertNotIn(key.decode(), str(answer))
             rpc.send(sock, answer)
-            self.assertEqual(rpc.receive(sock), {"ok": True})
+            verdict = rpc.receive(sock)
+            self.assertEqual(verdict, {"ok": True, "mac": rpc._mac(key, "server", hello["nonce"], mine)})
 
     def test_a_replayed_answer_fails_against_a_new_nonce(self):
+        key, mine = connectors.default_key(), "cd" * 16
         with socket.create_connection(("127.0.0.1", self.port)) as sock:
             first = rpc.receive(sock)["nonce"]
         with socket.create_connection(("127.0.0.1", self.port)) as sock:
             rpc.receive(sock)
-            rpc.send(sock, {"mac": rpc._mac(connectors.default_key(), first)})
+            rpc.send(sock, {"mac": rpc._mac(key, "client", first, mine), "nonce": mine})
             self.assertEqual(rpc.receive(sock), {"error": "unauthorized"})
+
+    def test_a_server_that_accepts_without_the_key_is_caught(self):
+        impostor = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(impostor.close)
+
+        def greet_and_accept():
+            conn, _ = impostor.accept()
+            with conn:
+                rpc.send(conn, {"archscope_rpc": rpc.PROTOCOL, "nonce": "ef" * 16})
+                rpc.receive(conn)
+                rpc.send(conn, {"ok": True, "mac": "00" * 32})
+                conn.recv(1)
+
+        threading.Thread(target=greet_and_accept, daemon=True).start()
+        with self.assertRaisesRegex(rpc.UnauthorizedError, "could not prove"):
+            rpc.Proxy(impostor.getsockname(), "x").call("echo")
 
     def test_a_server_that_never_greets_is_reported_as_another_protocol(self):
         silent = socket.create_server(("127.0.0.1", 0))

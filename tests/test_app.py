@@ -118,7 +118,9 @@ class HttpTest(unittest.TestCase):
         data = None if body is None else json.dumps(body).encode()
         try:
             with urllib.request.urlopen(
-                urllib.request.Request(self.base + path, data, method="POST" if data else "GET")
+                urllib.request.Request(
+                    self.base + path, data, {"Content-Type": "application/json"}, method="POST" if data else "GET"
+                )
             ) as r:
                 return r.status, r.read()
         except urllib.error.HTTPError as error:

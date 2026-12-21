@@ -83,12 +83,18 @@ class SpecTest(Isolated):
         for path in (connectors.default_key_file(), SavedKeys().path):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path)
 
-    def test_a_raw_key_file_from_0_1_still_works(self):
+    def test_a_raw_key_file_from_0_1_reads_as_hex_everywhere(self):
         raw = bytes(range(32))
         path = self.dir / "archscope" / "rpc.key"
         path.parent.mkdir()
         path.write_bytes(raw)
-        self.assertEqual(connectors.default_key(), raw)
+        self.assertEqual(connectors.default_key(), raw.hex().encode())
+        with mock.patch.dict(os.environ, {"PASTED": raw.hex()}):
+            self.assertEqual(KeyRef.parse("env:PASTED").resolve(), connectors.default_key())
+
+    def test_the_app_key_is_not_the_link_key(self):
+        self.assertNotEqual(connectors.app_key(), connectors.default_key())
+        self.assertEqual(connectors.app_key(), connectors.app_key())
 
 
 def serve_policy(secret: bytes) -> int:
@@ -119,7 +125,8 @@ class ConnectionsApiTest(Isolated):
 
     def call(self, path, body=None, headers=None):
         data = None if body is None else json.dumps(body).encode()
-        request = urllib.request.Request(self.base + path, data, headers or {}, method="POST" if data else "GET")
+        headers = {"Content-Type": "application/json", **(headers or {})}
+        request = urllib.request.Request(self.base + path, data, headers, method="POST" if data else "GET")
         try:
             with urllib.request.urlopen(request) as r:
                 return r.status, json.loads(r.read())
@@ -143,6 +150,25 @@ class ConnectionsApiTest(Isolated):
         for path in ("/api/connectors", "/api/config"):
             self.assertNotIn(self.key, json.dumps(self.call(path)[1]), path)
         self.assertNotIn(self.key, self.file.read_text())
+
+    def test_a_server_on_a_0_1_key_accepts_its_key_pasted_as_printed(self):
+        path = self.dir / "old.key"
+        path.write_bytes(bytes(range(32)))
+        printed = KeyRef.parse(f"file:{path}").resolve().decode()  # what `archscope key show file:...` prints
+        port = serve_policy(printed.encode())
+        address = f"tcp://127.0.0.1:{port}"
+        _, result = self.call("/api/connectors/test", {"role": "policy", "address": address, "entered_key": printed})
+        self.assertEqual(result["state"], "connected")
+
+    def test_a_form_post_or_another_site_cannot_change_connections(self):
+        body = json.dumps({"role": "stream", "address": "http://evil/"}).encode()
+        form = urllib.request.Request(self.base + "/api/connectors", body, {"Content-Type": "text/plain"})
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(form)
+        self.assertEqual(caught.exception.code, 415)
+        status, _ = self.call("/api/connectors", json.loads(body), {"Origin": "http://evil.example"})
+        self.assertEqual(status, 403)
+        self.assertIsNone(self.app.stream_url)
 
     def test_another_machine_needs_the_app_key_to_change_connections(self):
         body = {"role": "stream", "address": "http://{host}:8211/"}

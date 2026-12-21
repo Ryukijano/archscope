@@ -166,6 +166,10 @@ def make_handler(
             self._dispatch("GET", url.path, {k: v[-1] for k, v in parse_qs(url.query).items()})
 
         def do_POST(self) -> None:
+            # A page on another site can make a browser send a plain form POST here, but not a JSON one.
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                self._send(415, {"error": "send JSON with Content-Type: application/json"})
+                return
             length = int(self.headers.get("Content-Length", "0"))
             if length > MAX_BODY:
                 self._send(413, Raw(b"request too large", "text/plain"))
@@ -178,7 +182,12 @@ def make_handler(
             self._dispatch("POST", urlsplit(self.path).path, body if isinstance(body, dict) else {})
 
         def _allowed(self, method: str, path: str) -> bool:
-            if method != "POST" or path not in GUARDED or _is_loopback(self.client_address[0]):
+            if method != "POST" or path not in GUARDED:
+                return True
+            origin = urlsplit(self.headers.get("Origin", "")).netloc
+            if origin and origin != self.headers.get("Host", ""):
+                return False
+            if _is_loopback(self.client_address[0]):
                 return True
             sent = self.headers.get(KEY_HEADER, "").strip().encode()
             return app_key is not None and bool(sent) and hmac.compare_digest(sent, app_key())

@@ -80,7 +80,7 @@ export async function createConnections() {
     try { return await postJSON(url, payload, headers); } catch (error) {
       if (error.status !== 403) throw error;
       $("unlock").hidden = false;
-      throw new Error("This page is open from another machine. Enter the app's key above (run `archscope key show` where the app runs).");
+      throw new Error("This page is open from another machine. Enter the app's key above (run `archscope key app` where the app runs).");
     }
   }
 

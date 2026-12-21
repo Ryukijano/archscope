@@ -67,9 +67,15 @@ def default_key_file() -> Path:
     return Path(os.environ[KEY_ENV]) if os.environ.get(KEY_ENV) else config_dir() / "rpc.key"
 
 
-def default_key() -> bytes:
-    """This user's key, created on first use. Files written by archscope 0.1 hold 32 raw bytes; both forms work."""
-    path = default_key_file()
+def _key_from_file(path: Path) -> bytes:
+    """A key file's key in its printable form: an ``asc_`` key as written; a 0.1 file's raw bytes as hex."""
+    raw = path.read_bytes()
+    text = raw.strip()
+    return text if text.startswith(KEY_PREFIX.encode()) else raw.hex().encode()
+
+
+def _key_file(path: Path) -> bytes:
+    """The key in ``path``, created with a new key on first use, readable by this user only."""
     if not path.exists():
         try:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -79,12 +85,18 @@ def default_key() -> bytes:
         else:
             with os.fdopen(fd, "w") as f:
                 f.write(new_key() + "\n")
-    return _key_bytes(path.read_bytes())
+    return _key_from_file(path)
 
 
-def _key_bytes(raw: bytes) -> bytes:
-    text = raw.strip()
-    return text if text.startswith(KEY_PREFIX.encode()) else raw
+def default_key() -> bytes:
+    """This user's link key. Files written by archscope 0.1 hold 32 raw bytes, which read as 64 hex characters."""
+    return _key_file(default_key_file())
+
+
+def app_key() -> bytes:
+    """The key another machine sends to change the web app's connections. It is not a link key, because it crosses
+    the network in the clear whenever the page is served over plain HTTP."""
+    return _key_file(config_dir() / "app.key")
 
 
 class SavedKeys:
@@ -150,7 +162,7 @@ class KeyRef:
             path = Path(self.value).expanduser()
             if not path.is_file():
                 raise ConnectorError(f"key file {path} does not exist")
-            return _key_bytes(path.read_bytes())
+            return _key_from_file(path)
         return (saved or SavedKeys()).get(self.value)
 
 
