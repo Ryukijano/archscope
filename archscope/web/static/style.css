@@ -115,6 +115,6 @@ label.hint { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .link .mono { font: 12px var(--mono); margin-top: 6px; }
 .link .result { min-height: 1.2em; word-break: break-word; }
 .state { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--line); }
-.state.s-connected, .state.s-in-process { background: #dfe9d8; color: var(--done); }
+.state.s-connected, .state.s-set, .state.s-in-process { background: #dfe9d8; color: var(--done); }
 .state.s-wrong-key, .state.s-unreachable, .state.s-not-archscope, .state.s-error { background: #f3d9cf; color: var(--arm1); }
 .unlock { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }

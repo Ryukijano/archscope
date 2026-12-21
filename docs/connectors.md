@@ -69,7 +69,7 @@ On the GPU machine, make a key and serve the policy on every interface:
 
 ```bash
 archscope key new ~/.config/archscope/lab.key
-ARCHSCOPE_POLICY_KEY=$(cat ~/.config/archscope/lab.key) archscope policy my_policy.py:MyPolicy --host 0.0.0.0 --key env:ARCHSCOPE_POLICY_KEY
+archscope policy my_policy.py:MyPolicy --host 0.0.0.0 --key file:~/.config/archscope/lab.key
 ```
 
 Copy the key to the machine running the app, for example with `scp`, or paste it into the Connections panel. Then use a connector file like this one:
@@ -91,11 +91,11 @@ The app's Connections button opens one card per link. Each card shows:
 - the address;
 - where the key comes from;
 - the key's fingerprint;
-- one of these states: `connected`, `in process`, `not set`, `unreachable`, `wrong key`, `not archscope` or `error`.
+- one of these states: `connected`, `set` (a stream: the app has its address but cannot check it), `in process`, `not set`, `unreachable`, `wrong key`, `not archscope` or `error`.
 
-Test opens the link, asks the other end what it is, and closes the link again. Connect replaces the app's link and saves the connector file. A key pasted into a card is saved as `saved:<link>`, for example `saved:policy`, and is not shown again.
+Test opens the link, asks the other end what it is, and closes the link again. A failed test still shows the fingerprint of the key it tried, to compare with the one the server printed. Connect replaces the app's link and saves the connector file; if the new link fails, the app keeps the link it had. A key pasted into a card is saved as `saved:<link>`, for example `saved:policy`, only once the link works, and is not shown again.
 
-Requests that test or change connections must be JSON (`Content-Type: application/json`), and their `Origin`, when sent, must match the app's host. A plain form post, or a page from another site open in the same browser, is refused. A request from the machine running the app may change connections. A request from any other machine must also send the app's key in the `X-Archscope-Key` header; the page asks for it once per browser tab. `archscope key app`, run where the app runs, prints that key.
+Every POST to the app must be JSON (`Content-Type: application/json`), so a plain form post from another site is refused. Requests that test or change connections must also carry an `Origin`, when the browser sends one, that matches the app's host, so a page from another site open in the same browser cannot use them. A request from the machine running the app may change connections. A request from any other machine must also send the app's key in the `X-Archscope-Key` header; the page asks for it once per browser tab. `archscope key app`, run where the app runs, prints that key.
 
 The app's key is kept in `~/.config/archscope/app.key` and is not a link key. It is separate because over plain HTTP the header crosses the network in the clear, like everything else the page sends.
 

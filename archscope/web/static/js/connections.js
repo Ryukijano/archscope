@@ -70,7 +70,7 @@ export async function createConnections() {
   const button = $("connections-toggle");
   button.hidden = false;
   const summary = () => {
-    const bad = links.filter((l) => !["connected", "in process", "not set"].includes(l.state));
+    const bad = links.filter((l) => !["connected", "set", "in process", "not set"].includes(l.state));
     button.textContent = bad.length ? `Connections: ${bad.length} failing` : "Connections";
     button.classList.toggle("warn", bad.length > 0);
   };

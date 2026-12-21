@@ -160,6 +160,22 @@ class ConnectionsApiTest(Isolated):
         _, result = self.call("/api/connectors/test", {"role": "policy", "address": address, "entered_key": printed})
         self.assertEqual(result["state"], "connected")
 
+    def test_a_wrong_pasted_key_changes_nothing(self):
+        address = f"tcp://127.0.0.1:{self.policy_port}"
+        self.call("/api/connectors", {"role": "policy", "address": address, "entered_key": self.key})
+        status, _ = self.call("/api/connectors", {"role": "policy", "address": address, "entered_key": "asc_wrong"})
+        self.assertEqual(status, 409)
+        self.assertEqual(SavedKeys().get("policy"), self.key.encode())  # the good key is still saved
+        _, links = self.call("/api/connectors")
+        self.assertEqual((links[1]["state"], links[1]["key"]), ("connected", "saved:policy"))
+        self.assertEqual(self.app.policy.spec.name, "Wave")
+
+    def test_a_failed_test_reports_the_fingerprint_it_tried(self):
+        address = f"tcp://127.0.0.1:{self.policy_port}"
+        _, result = self.call("/api/connectors/test", {"role": "policy", "address": address})
+        self.assertEqual(result["state"], "wrong key")
+        self.assertEqual(result["fingerprint"], connectors.fingerprint(connectors.default_key()))
+
     def test_a_form_post_or_another_site_cannot_change_connections(self):
         body = json.dumps({"role": "stream", "address": "http://evil/"}).encode()
         form = urllib.request.Request(self.base + "/api/connectors", body, {"Content-Type": "text/plain"})
@@ -193,7 +209,7 @@ class ConnectionsApiTest(Isolated):
             ),
         )
         links.open_all(self.app)
-        self.assertEqual([s["state"] for s in links.status()], ["not set", "connected", "connected"])
+        self.assertEqual([s["state"] for s in links.status()], ["not set", "connected", "set"])
         self.assertEqual(self.app.stream_url, "http://{host}:8211/")
 
     def test_a_link_that_fails_at_startup_is_reported_not_fatal(self):

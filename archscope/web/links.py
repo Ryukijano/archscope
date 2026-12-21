@@ -24,13 +24,17 @@ class LinkState:
     address: str = ""
     key: str = ""
     fingerprint: str = ""
-    state: str = "not set"  # connected | not set | in process | unreachable | wrong key | not archscope | error
+    state: str = "not set"  # connected | set | not set | in process | unreachable | wrong key | not archscope | error
     detail: str = ""
+
+
+STREAM_DETAIL = "the browser opens this page; the app cannot check it"
+OK_STATES = ("connected", "set", "in process")
 
 
 def _classify(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, UnauthorizedError):
-        return "wrong key", "the server refused this key; both ends must use the same key"
+        return "wrong key", f"{exc}; both ends must use the same key"
     if isinstance(exc, ProtocolError):
         return "not archscope", str(exc)
     if isinstance(exc, ConnectorError):
@@ -65,38 +69,54 @@ class Links:
         """Connect every link that has a connector; a link that fails is reported, not fatal."""
         for role in connectors.ROLES:
             if role in self.links:
+                connector = self.links[role]
                 try:
-                    self._apply(app, self.links[role], self._secret(self.links[role], None))
+                    secret = self._secret(connector, None)
+                except ConnectorError as exc:
+                    self._record(connector, None, exc)
+                    continue
+                try:
+                    self._apply(app, connector, secret)
                 except Exception as exc:
-                    self._record(self.links[role], None, exc)
+                    self._record(connector, secret, exc)
 
     def status(self) -> list[dict[str, Any]]:
         return [dataclasses.asdict(self.states[role]) for role in connectors.ROLES]
 
     def test(self, connector: Connector, entered_key: str | None = None) -> dict[str, Any]:
-        """Open the link, ask the other end what it is, and close it again. Nothing in the app changes."""
+        """Open the link, ask the other end what it is, and close it again. Nothing in the app changes.
+
+        The result carries the fingerprint of the key that was tried, so a wrong key can be compared with the one the
+        server printed at startup."""
+        if connector.role == "stream":
+            return {"state": "set", "detail": STREAM_DETAIL, "fingerprint": ""}
         try:
             secret = self._secret(connector, entered_key)
+        except ConnectorError as exc:
+            return {"state": "error", "detail": str(exc), "fingerprint": ""}
+        try:
             described = self._describe(connector, secret)
         except Exception as exc:
             state, detail = _classify(exc)
-            return {"state": state, "detail": detail}
-        return {"state": "connected", "detail": described, "fingerprint": fingerprint(secret) if secret else ""}
+            return {"state": state, "detail": detail, "fingerprint": fingerprint(secret)}
+        return {"state": "connected", "detail": described, "fingerprint": fingerprint(secret)}
 
     def connect(self, app: App, connector: Connector, entered_key: str | None = None) -> dict[str, Any]:
-        """Replace one of the app's links, then save the connector file. A key typed in is saved under the role's
-        name and the connector refers to it as ``saved:<role>``."""
+        """Replace one of the app's links, then save the connector file.
+
+        A key typed in is saved only once the link works, under the role's name, and the connector then refers to it
+        as ``saved:<role>``. If the new link fails, the app keeps its current link and the panel keeps showing it."""
         if app.episode.active:
             raise ConflictError("an episode is running; stop it before changing connections")
+        try:
+            self._apply(app, connector, self._secret(connector, entered_key))
+        except Exception as exc:
+            state, detail = _classify(exc)
+            raise ConflictError(f"{connector.role} not changed: {state}: {detail}") from None
         if entered_key:
             self.saved.save(connector.role, entered_key)
             connector = dataclasses.replace(connector, key=KeyRef("saved", connector.role))
-        try:
-            self._apply(app, connector, self._secret(connector, None))
-        except Exception as exc:
-            self._record(connector, None, exc)
-            state, detail = _classify(exc)
-            raise ConflictError(f"{connector.role}: {state}: {detail}") from None
+            self.states[connector.role].key = str(connector.key)
         self.links[connector.role] = connector
         if self.path is not None:
             connectors.save(self.path, self.links)
@@ -108,17 +128,14 @@ class Links:
         return entered_key.strip().encode() if entered_key else connector.secret(self.saved)
 
     def _describe(self, connector: Connector, secret: bytes) -> str:
-        if connector.role == "stream":
-            return "a stream is a web page the browser opens; the app does not check it"
-        host_port = connector.host_port()
         if connector.role == "station":
-            remote = RemoteStation(host_port, secret)
+            remote = RemoteStation(connector.host_port(), secret)
             try:
                 info = remote.info()
             finally:
                 remote.proxy.close()
             return f"{info.robot} in {info.simulator}"
-        policy = RemotePolicy(host_port, secret)
+        policy = RemotePolicy(connector.host_port(), secret)
         try:
             spec = policy.info()
         finally:
@@ -126,23 +143,32 @@ class Links:
         return spec.name + (f" ({spec.runtime})" if spec.runtime else "")
 
     def _apply(self, app: App, connector: Connector, secret: bytes) -> None:
+        """Open the link and hand it to the app. Nothing changes unless every step succeeds."""
         if connector.role == "stream":
             app.replace(stream_url=connector.address)
-            self._record(connector, secret, None, "the browser opens this page; the app does not check it")
+            self.states["stream"] = LinkState("stream", connector.address, state="set", detail=STREAM_DETAIL)
             return
-        host_port = connector.host_port()
         if connector.role == "station":
-            station = RemoteStation(host_port, secret)
-            info = station.info()
-            spec = self.embodiment or info.embodiment
-            if not spec:
-                raise ConnectorError("the station names no robot adapter; start the app with --embodiment module:Class")
-            app.replace(robot=ConnectedRobot(station, load_object(spec)(info)))
+            station = RemoteStation(connector.host_port(), secret)
+            try:
+                info = station.info()
+                spec = self.embodiment or info.embodiment
+                if not spec:
+                    raise ConnectorError("the station names no robot adapter; start the app with --embodiment")
+                robot = ConnectedRobot(station, load_object(spec)(info))
+            except Exception:
+                station.proxy.close()
+                raise
+            app.replace(robot=robot)
             self._record(connector, secret, None, f"{info.robot} in {info.simulator}")
             return
-        policy = RemotePolicy(host_port, secret)
-        spec_ = policy.info()
-        app.replace(policy=ConnectedPolicy(policy, spec_), graph=policy.graph())
+        policy = RemotePolicy(connector.host_port(), secret)
+        try:
+            spec_, graph = policy.info(), policy.graph()
+        except Exception:
+            policy.proxy.close()
+            raise
+        app.replace(policy=ConnectedPolicy(policy, spec_), graph=graph)
         self._record(connector, secret, None, spec_.name)
 
     def _record(self, connector: Connector, secret: bytes | None, exc: Exception | None, detail: str = "") -> None:

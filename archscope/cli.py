@@ -125,7 +125,8 @@ def _app(app_parts: dict, links, args: argparse.Namespace) -> None:
     links.open_all(app)
     for state in links.status():
         if state["state"] != "not set":
-            print(f"[archscope] {state['role']}: {state['state']} {state['address']} {state['detail']}".rstrip())
+            key = f" key {state['key']} ({state['fingerprint']})" if state["fingerprint"] else ""
+            print(f"[archscope] {state['role']}: {state['state']} {state['address']}{key} {state['detail']}".rstrip())
     serve(app, args.host, args.port, args.open, links=links, app_key=app_key)
 
 
@@ -164,7 +165,7 @@ def _serve(args: argparse.Namespace) -> None:
 def _connectors_check(args: argparse.Namespace) -> None:
     from archscope import connectors
     from archscope.connectors import ConnectorError
-    from archscope.web.links import Links
+    from archscope.web.links import OK_STATES, Links
 
     try:
         found = connectors.load(args.connectors)
@@ -174,7 +175,7 @@ def _connectors_check(args: argparse.Namespace) -> None:
     failed = False
     for role, connector in found.items():
         result = links.test(connector)
-        failed |= result["state"] != "connected"
+        failed |= result["state"] not in OK_STATES
         key = f" key {connector.key} {result.get('fingerprint', '')}".rstrip() if connector.key else ""
         print(f"{role:8} {result['state']:13} {connector.address}{key}  {result['detail']}")
     sys.exit(1 if failed else 0)
