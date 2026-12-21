@@ -67,7 +67,7 @@ class LoopTest(unittest.TestCase):
 
     def test_a_chunk_of_the_wrong_width_is_rejected(self):
         class Wide(rpc.load_object("archscope.policies.demo:Wave")):
-            def act(self, images, state, prompt):
+            def act(self, images, state, prompt, **depth_and_geometry):
                 return Turn(kind="action", chunk=np.zeros((10, 9)))
 
         with self.assertRaisesRegex(ValueError, "9 wide"):

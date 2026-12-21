@@ -1,17 +1,23 @@
 """Two demo policies for the fake station's planar arms.
 
-``Wave`` needs only numpy. ``TinyVisuomotor`` is an untrained torch network
+``Wave`` needs only numpy. It reads the overhead camera's depth, finds the blocks in it, and reports them and each
+gripper's planned path as tracks, the outputs a point-tracking policy would give. ``TinyVisuomotor`` is an untrained
+torch network
 (camera -> conv encoder, state -> MLP, fused -> joint-delta chunk), there to
 show archscope explaining a model that is not a language model.
 """
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 
-from archscope.robot.fake import CAMERA
+from archscope.robot.fake import ARM_HEIGHT_M, BASES, CAMERA, CAMERA_HEIGHT_M, tip
 from archscope.robot.interfaces import Policy
-from archscope.robot.types import PolicySpec, Turn
+from archscope.robot.types import CameraGeometry, PolicySpec, Tracks, Turn
+
+BLOCK_POINTS = 150
 
 
 class Wave(Policy):
@@ -30,13 +36,17 @@ class Wave(Policy):
             runtime="numpy",
             backbone="none (scripted)",
             action_meaning="absolute joint targets: per arm shoulder, elbow, wrist (rad), gripper 0..1",
-            turns={"action": "a scripted wave", "text": "says hello", "done": "stops after 30 chunks"},
+            turns={
+                "action": "a scripted wave; tracks show the blocks found in depth and each gripper's planned path",
+                "text": "says hello",
+                "done": "stops after 30 chunks",
+            },
         )
 
     def reset(self) -> None:
         self.t = 0
 
-    def act(self, images, state, prompt):
+    def act(self, images, state, prompt, depth=None, geometry=None):
         self.t += 1
         if self.t == 1:
             return Turn(kind="text", text=f"Hello. I ignore the task ({prompt!r}) and wave both arms.")
@@ -47,7 +57,29 @@ class Wave(Policy):
         chunk[:, 0] = 0.5 + 0.4 * np.sin(steps[:, 0])
         chunk[:, 4] = -0.5 - 0.4 * np.sin(steps[:, 0])
         chunk[:, 3] = chunk[:, 7] = 0.5 + 0.5 * np.cos(steps[:, 0])
-        return Turn(kind="action", chunk=chunk, tokens=(f"t{self.t}",))
+        tracks = [self._gripper_paths(np.asarray(state, np.float64), chunk)]
+        if depth and geometry and CAMERA.key in depth:
+            tracks.append(self._blocks(depth[CAMERA.key], geometry[CAMERA.key]))
+        return Turn(kind="action", chunk=chunk, tokens=(f"t{self.t}",), tracks=tuple(tracks))
+
+    @staticmethod
+    def _gripper_paths(state: np.ndarray, chunk: np.ndarray) -> Tracks:
+        """Each gripper now and after every step of the chunk (absolute joint targets), at gripper height."""
+        paths = []
+        for i, base in enumerate(BASES.values()):
+            rows = [state[i * 4 : i * 4 + 3], *chunk[:, i * 4 : i * 4 + 3]]
+            paths.append([[*tip(base, q), ARM_HEIGHT_M] for q in rows])
+        return Tracks("gripper", np.array(paths))
+
+    @staticmethod
+    def _blocks(depth: np.ndarray, geometry: CameraGeometry) -> Tracks:
+        """Pixels that stand 3 cm or more above the table, lifted to world points: one-step tracks."""
+        v, u = np.nonzero(depth < CAMERA_HEIGHT_M - 0.03)
+        if len(u) > BLOCK_POINTS:
+            keep = np.linspace(0, len(u) - 1, BLOCK_POINTS).round().astype(int)
+            u, v = u[keep], v[keep]
+        points = geometry.unproject(np.stack([u + 0.5, v + 0.5], -1), depth[v, u])
+        return Tracks("above the table", points.reshape(-1, 1, 3))
 
 
 class TinyVisuomotor(Policy):
@@ -89,7 +121,7 @@ class TinyVisuomotor(Policy):
     def describe(self) -> PolicySpec:
         return PolicySpec(
             name="TinyVisuomotor",
-            cameras=(CAMERA,),
+            cameras=(dataclasses.replace(CAMERA, depth=False),),
             state_kind="joint_pos_planar8",
             state_dim=8,
             action_kind="joint_delta_planar8",

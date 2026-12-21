@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from archscope.robot.interfaces import Station
-from archscope.robot.types import Body, Observation, RobotState, StationInfo, from_wire
+from archscope.robot.types import Body, CameraGeometry, Observation, RobotState, StationInfo, from_wire
 from archscope.rpc import Address, Proxy
 
 
@@ -19,8 +19,8 @@ class RemoteStation(Station):
     def reset(self, full: bool = False) -> RobotState:
         return from_wire(RobotState, self.proxy.call("reset", full=full))
 
-    def observe(self) -> Observation:
-        return from_wire(Observation, self.proxy.call("observe"))
+    def observe(self, depth: tuple[str, ...] = ()) -> Observation:
+        return from_wire(Observation, self.proxy.call("observe", depth=list(depth)))
 
     def play(self, knots: np.ndarray) -> RobotState:
         return from_wire(RobotState, self.proxy.call("play", knots=np.asarray(knots, np.float64)))
@@ -45,3 +45,6 @@ class RemoteStation(Station):
 
     def set_view(self, eye: list[float], target: list[float]) -> None:
         self.proxy.call("set_view", eye=eye, target=target)
+
+    def view_geometry(self) -> CameraGeometry | None:
+        return from_wire(CameraGeometry, self.proxy.call("view_geometry"))

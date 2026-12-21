@@ -1,5 +1,6 @@
 // The simulator view and everything a person can do to the scene: camera, physics, robot, objects.
 import { $, esc, getJSON, postJSON } from "./api.js";
+import { loadTracks, tracksSvg } from "./overlay.js";
 
 const PRESETS = { three: [-42.9, 23.7, 1], front: [0, 18, 0.95], top: [0, 86, 0.92], left: [90, 22, 0.95], right: [-90, 22, 0.95], behind: [180, 32, 0.8] };
 const KEYS = { w: [1, 0, 0], s: [-1, 0, 0], a: [0, 1, 0], d: [0, -1, 0], r: [0, 0, 1], f: [0, 0, -1] };
@@ -11,6 +12,23 @@ export function createScene(config) {
   const home = { target: [0.42, 0, 0.82], dist: 1.69, yaw: -42.9, pitch: 23.7, ...station.view };
   const camera = structuredClone(home);
   let busy = false, viewPending = false, streaming = false, arm = station.arms[0], stepM = 0.02, picked = null, bodies = [];
+  let viewGeometry = null, geometryStale = true, shownTracks = [], shownSeq = null;
+
+  // The selected step's tracks over the simulator view, projected with the view camera's current geometry.
+  function drawTracks() {
+    $("view-tracks")?.remove();
+    $("view-tracks-tag")?.remove();
+    const img = $("view-img");
+    if (streaming || !viewGeometry || !shownTracks.length || !img.naturalWidth) return;
+    $("viewport").insertAdjacentHTML("beforeend", tracksSvg(shownTracks, viewGeometry, img.naturalWidth, img.naturalHeight, "contain").replace("<svg ", '<svg id="view-tracks" ') +
+      `<div class="tag" id="view-tracks-tag">tracks predicted at step ${shownSeq}; the scene is shown as it is now</div>`);
+  }
+
+  async function refreshGeometry() {
+    if (!geometryStale) return;
+    geometryStale = false;
+    try { viewGeometry = await getJSON("/api/view_geometry"); } catch { viewGeometry = null; }
+  }
 
   function flash(message) {
     $("sim-time").textContent = message;
@@ -33,6 +51,9 @@ export function createScene(config) {
       img.src = URL.createObjectURL(await response.blob());
       $("view-msg").hidden = true;
       if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+      await img.decode().catch(() => {});
+      await refreshGeometry();
+      drawTracks();
     } catch (error) {
       $("view-msg").textContent = `Simulator not reachable: ${error.message}`;
       $("view-msg").hidden = false;
@@ -50,6 +71,7 @@ export function createScene(config) {
     cameraTimer = setTimeout(async () => {
       cameraTimer = null;
       await act("/api/camera", { eye: eye(), target: camera.target });
+      geometryStale = true;
       refreshView();
     }, 60);
   }
@@ -94,6 +116,7 @@ export function createScene(config) {
     toggle.hidden = false;
     toggle.onclick = () => {
       streaming = !streaming;
+      drawTracks();
       $("viewport").querySelector("iframe")?.remove();
       $("view-img").hidden = streaming;
       toggle.textContent = streaming ? "Simulator view" : "Interactive stream";
@@ -209,6 +232,11 @@ export function createScene(config) {
   setInterval(refreshRobot, 1500);
 
   return {
+    async showTracks(step) {
+      shownTracks = step.tracks_url ? (await loadTracks(step.tracks_url)).groups : [];
+      shownSeq = step.seq;
+      drawTracks();
+    },
     setBusy(value) {
       busy = value;
       document.querySelectorAll("[data-manual]").forEach((el) => { el.disabled = value; });

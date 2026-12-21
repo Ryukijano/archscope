@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from archscope.robot.interfaces import Embodiment, Station
-from archscope.robot.types import ArmPose, Body, Camera, Observation, RobotState, StationInfo
+from archscope.robot.types import ArmPose, Body, Camera, CameraGeometry, Observation, RobotState, StationInfo
 
 LINKS = (0.22, 0.18, 0.08)
 BASES = {"left": (0.0, 0.25), "right": (0.0, -0.25)}
@@ -24,7 +24,22 @@ OBJECTS = {
     "yellow_block": (0.22, 0.0, "#d9a521"),
 }
 EXTENT = ((-0.1, 0.6), (-0.5, 0.5))  # table x and y range, metres
-CAMERA = Camera(key="top", height=240, width=320, label="overhead")
+CAMERA = Camera(key="top", height=240, width=320, label="overhead", depth=True)
+CAMERA_HEIGHT_M = 1.0  # the drawings are what a pinhole camera this high, looking straight down, would see
+BLOCK_HEIGHT_M, ARM_HEIGHT_M = 0.04, 0.05
+
+
+def pixels_per_metre(h: int, w: int, scale: float = 1.0) -> float:
+    return min(w / (EXTENT[1][1] - EXTENT[1][0]), h / (EXTENT[0][1] - EXTENT[0][0])) * scale
+
+
+def top_down_geometry(h: int, w: int, center=(0.25, 0.0), scale: float = 1.0) -> CameraGeometry:
+    """The pinhole camera whose image of the table plane matches ``render``: robot +x is up the image, +y left."""
+    f = pixels_per_metre(h, w, scale) * CAMERA_HEIGHT_M
+    world_from_camera = np.eye(4)
+    world_from_camera[:3, :3] = np.array([[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]).T
+    world_from_camera[:3, 3] = (center[0], center[1], CAMERA_HEIGHT_M)
+    return CameraGeometry(K=np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1.0]]), world_from_camera=world_from_camera)
 
 
 def tip(base: tuple[float, float], q: np.ndarray) -> np.ndarray:
@@ -76,9 +91,16 @@ class FakeStation(Station):
     def state(self) -> RobotState:
         return RobotState(joints=self.joints.copy(), sim_time=self.time, free_run=self.free_run)
 
-    def observe(self) -> Observation:
+    def observe(self, depth: tuple[str, ...] = ()) -> Observation:
+        unknown = set(depth) - {CAMERA.key}
+        if unknown:
+            raise ValueError(f"no depth camera {sorted(unknown)}; cameras: [{CAMERA.key!r}]")
         return Observation(
-            joints=self.joints.copy(), sim_time=self.time, frames={CAMERA.key: self.render(CAMERA.height, CAMERA.width)}
+            joints=self.joints.copy(),
+            sim_time=self.time,
+            frames={CAMERA.key: self.render(CAMERA.height, CAMERA.width)},
+            depth={CAMERA.key: self.render_depth(CAMERA.height, CAMERA.width)} if depth else {},
+            geometry={CAMERA.key: top_down_geometry(CAMERA.height, CAMERA.width)},
         )
 
     def play(self, knots: np.ndarray) -> RobotState:
@@ -115,6 +137,9 @@ class FakeStation(Station):
         distance = max(float(np.linalg.norm(np.subtract(eye, target))), 0.2)
         self.view_scale = float(np.clip(1.2 / distance, 0.4, 4.0))
 
+    def view_geometry(self) -> CameraGeometry:
+        return top_down_geometry(540, 960, tuple(self.view_center), self.view_scale)
+
     def _advance(self, knot: np.ndarray) -> None:
         self.joints = np.asarray(knot, np.float64).copy()
         self.time += self.control_dt
@@ -134,34 +159,59 @@ class FakeStation(Station):
             if arm in self.held:
                 self.objects[self.held[arm]] = gripper
 
+    def render_depth(self, h: int, w: int) -> np.ndarray:
+        """Distance to the image plane, metres, for the policy camera: table, block tops and arms."""
+        img = Image.new("F", (w, h), CAMERA_HEIGHT_M)
+        self._draw(ImageDraw.Draw(img), h, w, (0.25, 0.0), 1.0, depth=True)
+        return np.asarray(img, np.float32)
+
     def render(self, h: int, w: int, center=(0.25, 0.0), scale: float = 1.0) -> np.ndarray:
         img = Image.new("RGB", (w, h), "#e9e3d5")
-        d = ImageDraw.Draw(img)
-        px = min(w / (EXTENT[1][1] - EXTENT[1][0]), h / (EXTENT[0][1] - EXTENT[0][0])) * scale
+        self._draw(ImageDraw.Draw(img), h, w, center, scale, depth=False)
+        return np.asarray(img)
 
-        def to_px(x, y):  # robot x points up the image, y to the left
-            return (w / 2 - (y - center[1]) * px, h / 2 - (x - center[0]) * px)
+    def _draw(self, d: ImageDraw.ImageDraw, h: int, w: int, center, scale: float, depth: bool) -> None:
+        """What ``top_down_geometry(h, w, center, scale)`` sees: each thing drawn at its own height, in perspective.
+        With ``depth`` each surface is filled with its distance to the image plane instead of its colour."""
+        px = pixels_per_metre(h, w, scale)
 
-        for gx in np.arange(-0.1, 0.65, 0.1):
-            d.line([to_px(gx, -0.5), to_px(gx, 0.5)], fill="#d8d0bf")
+        def to_px(x, y, z=0.0):  # robot x points up the image, y to the left
+            k = px * CAMERA_HEIGHT_M / (CAMERA_HEIGHT_M - z)
+            return (w / 2 - (y - center[1]) * k, h / 2 - (x - center[0]) * k)
+
+        if not depth:
+            for gx in np.arange(-0.1, 0.65, 0.1):
+                d.line([to_px(gx, -0.5), to_px(gx, 0.5)], fill="#d8d0bf")
         for name, (_, _, color) in OBJECTS.items():
-            cx, cy = to_px(*self.objects[name])
-            r = 0.025 * px
-            d.rectangle([cx - r, cy - r, cx + r, cy + r], fill=color, outline="#1b1914")
+            x, y = self.objects[name]
+            corners = [to_px(x + dx, y + dy, BLOCK_HEIGHT_M) for dx, dy in ((0.025, 0.025), (-0.025, -0.025))]
+            box = [
+                min(c[0] for c in corners),
+                min(c[1] for c in corners),
+                max(c[0] for c in corners),
+                max(c[1] for c in corners),
+            ]
+            if depth:
+                d.rectangle(box, fill=CAMERA_HEIGHT_M - BLOCK_HEIGHT_M)
+            else:
+                d.rectangle(box, fill=color, outline="#1b1914")
         for i, (arm, base) in enumerate(BASES.items()):
-            pts = [to_px(*p) for p in chain(base, self.joints[i * 4 : i * 4 + 3])]
-            d.line(pts, fill="#1b1914", width=max(2, int(0.012 * px)))
+            pts = [to_px(*p, ARM_HEIGHT_M) for p in chain(base, self.joints[i * 4 : i * 4 + 3])]
+            width = max(2, int(0.012 * px))
+            if depth:
+                d.line(pts, fill=CAMERA_HEIGHT_M - ARM_HEIGHT_M, width=width)
+                continue
+            d.line(pts, fill="#1b1914", width=width)
             for p in pts[:-1]:
                 d.ellipse([p[0] - 4, p[1] - 4, p[0] + 4, p[1] + 4], fill="#57524a")
             open_ = float(np.clip(self.joints[i * 4 + 3], 0, 1))
             r = (0.01 + 0.025 * open_) * px
-            tip = pts[-1]
+            tip_px = pts[-1]
             d.ellipse(
-                [tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r],
+                [tip_px[0] - r, tip_px[1] - r, tip_px[0] + r, tip_px[1] + r],
                 outline="#b0412e" if arm == "left" else "#2e64b0",
                 width=3,
             )
-        return np.asarray(img)
 
 
 class PlanarArms(Embodiment):

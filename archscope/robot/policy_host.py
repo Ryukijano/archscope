@@ -17,7 +17,7 @@ import numpy as np
 from archscope.connectors import ConnectorError, KeyRef, fingerprint
 from archscope.graph import graph_payload
 from archscope.robot.interfaces import Policy
-from archscope.robot.types import PolicySpec, Turn, from_wire
+from archscope.robot.types import CameraGeometry, PolicySpec, Turn, from_wire
 from archscope.rpc import LOOPBACK, Address, Proxy, load_object, serve_threaded
 
 POLICY_METHODS = ("info", "graph", "reset", "act")
@@ -57,13 +57,30 @@ class PolicyHost:
         with self._lock:
             self.policy.reset()
 
-    def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> Turn:
+    def act(
+        self,
+        images: dict[str, np.ndarray],
+        state: np.ndarray,
+        prompt: str,
+        depth: dict[str, np.ndarray] | None = None,
+        geometry: dict[str, CameraGeometry] | None = None,
+    ) -> Turn:
+        extra: dict[str, Any] = {}
+        if any(c.depth for c in self.spec.cameras):
+            missing = [c.key for c in self.spec.cameras if c.depth and c.key not in (depth or {})]
+            if missing:
+                raise ValueError(f"{self.spec.name} needs depth from {missing}; none was sent")
+            cameras = {
+                k: g if isinstance(g, CameraGeometry) else from_wire(CameraGeometry, g)
+                for k, g in (geometry or {}).items()
+            }
+            extra = {"depth": depth, "geometry": cameras}
         with self._lock:
             if self.recorder is not None:
                 self.recorder.start()
             started = time.perf_counter()
             try:
-                turn = self.policy.act(images, np.asarray(state, np.float32), prompt)
+                turn = self.policy.act(images, np.asarray(state, np.float32), prompt, **extra)
             finally:
                 activations = self.recorder.stop() if self.recorder is not None else None
         if turn.chunk is not None and turn.chunk.shape[1] != self.spec.action_dim:
@@ -89,9 +106,17 @@ class RemotePolicy:
     def reset(self) -> None:
         self.proxy.call("reset")
 
-    def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> Turn:
+    def act(
+        self,
+        images: dict[str, np.ndarray],
+        state: np.ndarray,
+        prompt: str,
+        depth: dict[str, np.ndarray] | None = None,
+        geometry: dict[str, CameraGeometry] | None = None,
+    ) -> Turn:
+        extra = {} if depth is None else {"depth": depth, "geometry": geometry or {}}
         return from_wire(
-            Turn, self.proxy.call("act", images=images, state=np.asarray(state, np.float32), prompt=prompt)
+            Turn, self.proxy.call("act", images=images, state=np.asarray(state, np.float32), prompt=prompt, **extra)
         )
 
 

@@ -111,6 +111,22 @@ class MyPolicy(Policy):
         return self.model  # optional: archscope then shows its architecture and activations
 ```
 
+A policy that works in 3D, such as one that predicts where points in the scene will move, can ask for depth and draw its predictions:
+
+```python
+from archscope.robot.types import Camera, Tracks
+
+Camera("front", 224, 224, depth=True)  # in describe(): this policy needs depth from "front"
+
+def act(self, images, state, prompt, depth, geometry):
+    # depth["front"]: float32 metres to the image plane, NaN where nothing was hit
+    # geometry["front"]: intrinsics K and the camera's pose; geometry["front"].unproject(pixels, depths) gives world points
+    points = ...  # (tracks, steps, 3) world coordinates in metres; step 0 is where each point is now
+    return Turn(kind="action", chunk=chunk, tracks=(Tracks("object", points),))
+```
+
+The app draws each group of tracks on every camera frame and on the simulator view, and saves the full arrays and the depth images with the episode. Only policies that mark a camera `depth=True` are passed `depth` and `geometry`; the others are called with three arguments as above. The demo's `Wave` policy shows the whole path: `archscope demo --policy archscope.policies.demo:Wave`.
+
 ```bash
 archscope policy my_policy.py:MyPolicy --port 8797                                      # in the model's environment
 archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797  # in the robot's environment

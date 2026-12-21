@@ -17,11 +17,21 @@ All of them are in `archscope/robot/`.
 
 | File | Contents |
 |---|---|
-| `types.py` | Every value that crosses a process boundary: `PolicySpec`, `StationInfo`, `Observation`, `RobotState`, `Turn`, `Body`, `ArmPose`, `Box`. Each validates itself on construction. |
+| `types.py` | Every value that crosses a process boundary: `PolicySpec`, `StationInfo`, `Observation`, `RobotState`, `Turn`, `Body`, `ArmPose`, `Box`, `CameraGeometry`, `Tracks`. Each validates itself on construction. |
 | `interfaces.py` | `Policy` (what a model author writes), `Embodiment` (the robot adapter), `Station` (the simulator), and `PolicyService` (a hosted policy as the app sees it). `check_compatible` compares a policy's declared kinds and cameras with the robot's. |
 | `policy_host.py` | `PolicyHost` wraps a `Policy`. It checks each turn against the spec and, for torch models, records architecture and activations. `RemotePolicy` reaches a host in another process. |
 | `station.py` | `RemoteStation`: the `Station` interface over RPC. |
 | `loop.py` | `Driver.step()`: observe, ask the policy, plan joint targets, play them. `Step.record()` is the JSON shape stored in `steps.jsonl` and shown on the page. |
+
+## Depth, camera geometry and tracks
+
+- A `Camera` with `depth=True` means, on a station, that it can render depth and, on a policy, that the policy needs it. `check_compatible` refuses a policy that needs depth from a camera the station cannot render it on.
+- `Driver` asks the station for depth only from the cameras its policy marks, so policies that do not need depth cost the same as before. Isaac attaches its depth renderer to a camera the first time depth is asked for and keeps it attached.
+- Depth is float32 metres from the image plane, NaN where nothing was hit.
+- `CameraGeometry` gives `K`, the 3×3 intrinsics in pixels, and `world_from_camera`, a 4×4 pose with OpenCV camera axes: +X right, +Y down, +Z forward. Every observation carries it for every camera, because wrist cameras move. `Station.view_geometry()` gives the same for the simulator view.
+- `Tracks(label, points)` holds `points` of shape (tracks, steps, 3) in world metres, with step 0 at the present.
+- `loop.save` writes each step's depth as `.npy` (metres) and `.png` (shaded for people), and its tracks as `.npz` (in full) and `.json` (at most 256 tracks per group, which the page draws). The step record itself keeps only URLs, camera geometry and track counts, so polling `/api/state` stays small.
+- The page projects tracks with the same formula as `CameraGeometry.project`, onto the camera frames of that step and onto the simulator view's current camera.
 
 In-process and remote implementations are interchangeable:
 
@@ -50,6 +60,7 @@ The page under `static/` has no build step. Its ES modules:
 - `steps.js`: the step list, the step detail and the camera frames
 - `scene.js`: the simulator view and the manual controls
 - `architecture.js`: the model structure and the activation colours
+- `overlay.js`: projecting and drawing 3D tracks over camera images
 - `connections.js`: the Connections panel
 - `main.js`: wiring
 

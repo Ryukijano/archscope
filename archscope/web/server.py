@@ -125,6 +125,7 @@ def routes(app: App, links: Links | None = None) -> dict[tuple[str, str], Callab
         ("GET", "/api/robot"): lambda q: app.robot_state(),
         ("GET", "/api/bodies"): lambda q: app.bodies(),
         ("GET", "/api/view.jpg"): lambda q: Raw(app.view(), "image/jpeg"),
+        ("GET", "/api/view_geometry"): lambda q: app.view_geometry(),
         ("POST", "/api/run"): run,
         ("POST", "/api/stop"): lambda b: app.stop(),
         ("POST", "/api/camera"): camera,

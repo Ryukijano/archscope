@@ -22,7 +22,16 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from archscope.robot.types import ArmPose, Body, Observation, PolicySpec, RobotState, StationInfo, Turn
+from archscope.robot.types import (
+    ArmPose,
+    Body,
+    CameraGeometry,
+    Observation,
+    PolicySpec,
+    RobotState,
+    StationInfo,
+    Turn,
+)
 
 
 class Policy:
@@ -33,6 +42,8 @@ class Policy:
         """A new episode starts: forget any history."""
 
     def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> Turn:
+        """Decide one turn. A policy that marks any of its cameras ``depth=True`` is called with two more keyword
+        arguments: ``depth`` (camera key -> float32 metres) and ``geometry`` (camera key -> ``CameraGeometry``)."""
         raise NotImplementedError
 
     def module(self) -> Any:
@@ -81,7 +92,9 @@ class Station:
         """Robot to its home pose; ``full`` also restores every object."""
         raise NotImplementedError
 
-    def observe(self) -> Observation:
+    def observe(self, depth: tuple[str, ...] = ()) -> Observation:
+        """Camera frames and joints now. Depth is rendered only for the cameras named in ``depth``; camera geometry
+        is included for every camera that has it."""
         raise NotImplementedError
 
     def play(self, knots: np.ndarray) -> RobotState:
@@ -111,6 +124,10 @@ class Station:
     def set_view(self, eye: list[float], target: list[float]) -> None:
         raise NotImplementedError
 
+    def view_geometry(self) -> CameraGeometry | None:
+        """The third-person camera's intrinsics and pose, so the app can draw on its image; None if unknown."""
+        return None
+
 
 class PolicyService(Protocol):
     """A hosted policy as the app uses it, in this process (``PolicyHost``) or another (``RemotePolicy``)."""
@@ -121,7 +138,14 @@ class PolicyService(Protocol):
 
     def reset(self) -> None: ...
 
-    def act(self, images: dict[str, np.ndarray], state: np.ndarray, prompt: str) -> Turn: ...
+    def act(
+        self,
+        images: dict[str, np.ndarray],
+        state: np.ndarray,
+        prompt: str,
+        depth: dict[str, np.ndarray] | None = None,
+        geometry: dict[str, CameraGeometry] | None = None,
+    ) -> Turn: ...
 
 
 STATION_METHODS = (
@@ -136,16 +160,19 @@ STATION_METHODS = (
     "set_body",
     "view",
     "set_view",
+    "view_geometry",
 )
 
 
 def check_compatible(policy: PolicySpec, embodiment: Embodiment, station: StationInfo) -> list[str]:
     """Reasons this policy cannot drive this robot, or an empty list."""
     problems = []
-    have = {c.key for c in station.cameras}
-    problems += [
-        f"policy needs camera {c.key!r}; the station has {sorted(have)}" for c in policy.cameras if c.key not in have
-    ]
+    have = {c.key: c for c in station.cameras}
+    for c in policy.cameras:
+        if c.key not in have:
+            problems.append(f"policy needs camera {c.key!r}; the station has {sorted(have)}")
+        elif c.depth and not have[c.key].depth:
+            problems.append(f"policy needs depth from camera {c.key!r}; the station cannot render depth there")
     if policy.state_kind != embodiment.state_kind:
         problems.append(f"policy reads state {policy.state_kind!r}; the robot provides {embodiment.state_kind!r}")
     if policy.action_kind not in embodiment.action_kinds:

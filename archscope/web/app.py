@@ -164,6 +164,12 @@ class App:
     def view(self) -> bytes:
         return self._require_robot().station.view(80)
 
+    def view_geometry(self) -> dict[str, Any] | None:
+        from archscope.robot.loop import geometry_json
+
+        geometry = self._require_robot().station.view_geometry()
+        return None if geometry is None else geometry_json(geometry)
+
     def set_camera(self, eye: list[float], target: list[float]) -> None:
         self._require_robot().station.set_view(eye, target)
 

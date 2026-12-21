@@ -55,7 +55,10 @@ async function main() {
   $("robot-view").hidden = false;
   describe(config);
   const scene = createScene(config);
-  const steps = createSteps(config, (step) => { if (step.has_activations && architecture) architecture.showStep(step.seq); });
+  const steps = createSteps(config, (step) => {
+    if (step.has_activations && architecture) architecture.showStep(step.seq);
+    scene.showTracks(step);
+  });
 
   async function poll() {
     let episode;

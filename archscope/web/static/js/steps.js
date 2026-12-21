@@ -1,5 +1,6 @@
 // The step list, the selected step's detail, and the camera frames the policy saw.
 import { $, ARM_COLORS, esc, formatMs } from "./api.js";
+import { loadTracks, tracksLegend, tracksSvg } from "./overlay.js";
 
 const PLOT = { width: 340, height: 170, pad: 22 };
 
@@ -47,7 +48,14 @@ function summary(step) {
 export function createSteps(config, onSelect) {
   const policy = config.policy;
   const labels = Object.fromEntries(config.station.cameras.map((c) => [c.key, c.label || c.key]));
-  let steps = [], selected = null, follow = true;
+  const sizes = Object.fromEntries(config.station.cameras.map((c) => [c.key, [c.width, c.height]]));
+  let steps = [], selected = null, follow = true, showDepth = false;
+  $("depth-toggle").onclick = () => {
+    showDepth = !showDepth;
+    $("depth-toggle").textContent = showDepth ? "colour" : "depth";
+    const step = steps.find((s) => s.seq === selected);
+    if (step) renderCameras(step);
+  };
 
   function renderList() {
     $("steps").innerHTML = steps.map((s) =>
@@ -58,15 +66,27 @@ export function createSteps(config, onSelect) {
 
   function renderCameras(step) {
     $("seen-step").textContent = `step ${step.seq}`;
+    const depthFrames = step.depth_frames || {};
+    $("depth-toggle").hidden = !Object.keys(depthFrames).length;
     $("cams").style.setProperty("--ncam", Math.min(policy.cameras.length, 3));
     $("cams").innerHTML = policy.cameras.map(({ key }) => {
       const boxes = step.boxes.filter((b) => (b.camera || policy.cameras[0].key) === key).map((b) => {
         const [x0, y0, x1, y1] = b.box.map((v) => v * 100);
         return `<div class="box" style="left:${x0}%;top:${y0}%;width:${x1 - x0}%;height:${y1 - y0}%"><span>${esc(b.label)}</span></div>`;
       }).join("");
-      return `<div class="cam"><div style="position:relative"><img src="${step.frames[key]}" alt="${esc(labels[key])} camera, step ${step.seq}">${boxes}</div>` +
-        `<div class="label">${esc(labels[key])} · ${esc(key)}</div></div>`;
+      const src = showDepth && depthFrames[key] ? depthFrames[key] : step.frames[key];
+      const what = showDepth && depthFrames[key] ? "depth" : "camera";
+      return `<div class="cam"><div style="position:relative" data-cam="${esc(key)}"><img src="${src}" alt="${esc(labels[key])} ${what}, step ${step.seq}">${boxes}</div>` +
+        `<div class="label">${esc(labels[key])} · ${esc(key)}${what === "depth" ? " · depth: near is light" : ""}</div></div>`;
     }).join("");
+    if (!step.tracks_url) return;
+    loadTracks(step.tracks_url).then(({ groups }) => {
+      if (selected !== step.seq) return;
+      for (const el of $("cams").querySelectorAll("[data-cam]")) {
+        const key = el.dataset.cam, geometry = step.geometry?.[key];
+        if (geometry && sizes[key]) el.insertAdjacentHTML("beforeend", tracksSvg(groups, geometry, ...sizes[key]));
+      }
+    });
   }
 
   function renderDetail(step) {
@@ -82,6 +102,7 @@ export function createSteps(config, onSelect) {
       (hint ? `<div class="hint">${esc(hint)}</div>` : "") +
       (step.tokens.length ? `<div class="tokens">${step.tokens.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : "") +
       (step.text ? `<div class="reason">${esc(step.text)}</div>` : "") + plot +
+      (step.tracks?.length ? `<h3 class="sub-h">Tracks <span class="hint">drawn on the camera frames and the scene</span></h3><div class="legend">${tracksLegend(step.tracks)}</div>` : "") +
       `<dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
   }
 

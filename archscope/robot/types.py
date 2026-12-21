@@ -21,10 +21,48 @@ T = TypeVar("T")
 
 @dataclass(frozen=True)
 class Camera:
+    """A camera: on a station, ``depth`` means it can render depth; on a policy, that the policy needs it."""
+
     key: str
     height: int
     width: int
     label: str = ""
+    depth: bool = False
+
+
+@dataclass(frozen=True)
+class CameraGeometry:
+    """Where a camera is and how it projects, at the moment of one observation.
+
+    ``K`` is the 3×3 pinhole intrinsic matrix in pixels. ``world_from_camera`` is a 4×4 rigid transform whose camera
+    axes follow OpenCV: +X right, +Y down, +Z forward along the optical axis. Lengths are metres in the station's
+    world frame. A world point ``p`` lands at pixel ``K @ (R.T @ (p - t))`` after dividing by its third coordinate.
+    """
+
+    K: np.ndarray
+    world_from_camera: np.ndarray
+
+    def __post_init__(self) -> None:
+        k, pose = np.asarray(self.K, np.float64), np.asarray(self.world_from_camera, np.float64)
+        if k.shape != (3, 3) or pose.shape != (4, 4) or not (np.isfinite(k).all() and np.isfinite(pose).all()):
+            raise ValueError(f"K must be 3×3 and world_from_camera 4×4, finite; got {k.shape} and {pose.shape}")
+        object.__setattr__(self, "K", k)
+        object.__setattr__(self, "world_from_camera", pose)
+
+    def project(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Pixel coordinates (…, 2) of world points (…, 3), and each point's depth along the optical axis."""
+        rotation, t = self.world_from_camera[:3, :3], self.world_from_camera[:3, 3]
+        cam = (np.asarray(points, np.float64) - t) @ rotation
+        z = cam[..., 2]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            uv = (cam @ self.K.T)[..., :2] / z[..., None]
+        return uv, z
+
+    def unproject(self, uv: np.ndarray, depth: np.ndarray) -> np.ndarray:
+        """World points (…, 3) for pixels (…, 2) at the given distances to the image plane."""
+        uv1 = np.concatenate([np.asarray(uv, np.float64), np.ones((*np.shape(uv)[:-1], 1))], axis=-1)
+        cam = (uv1 @ np.linalg.inv(self.K).T) * np.asarray(depth, np.float64)[..., None]
+        return cam @ self.world_from_camera[:3, :3].T + self.world_from_camera[:3, 3]
 
 
 @dataclass(frozen=True)
@@ -88,9 +126,14 @@ class RobotState:
 
 @dataclass(frozen=True)
 class Observation:
+    """What the station saw. ``depth`` holds float32 metres to the image plane (NaN where nothing was hit), only for
+    cameras whose depth was asked for; ``geometry`` holds each camera's intrinsics and pose at this moment."""
+
     joints: np.ndarray
     sim_time: float
     frames: dict[str, np.ndarray]
+    depth: dict[str, np.ndarray] = field(default_factory=dict)
+    geometry: dict[str, CameraGeometry] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -116,6 +159,23 @@ class Box:
 
 
 @dataclass(frozen=True)
+class Tracks:
+    """Points the policy predicts will move: ``points`` is (tracks, steps, 3), in metres in the station's world frame.
+
+    One ``Tracks`` is one labelled group, e.g. "object", "destination" or "gripper"; step 0 is where each point is
+    now. The app draws them over the camera frames it can project into."""
+
+    label: str
+    points: np.ndarray
+
+    def __post_init__(self) -> None:
+        points = np.asarray(self.points, np.float32)
+        if points.ndim != 3 or points.shape[2] != 3 or not np.isfinite(points).all():
+            raise ValueError(f"tracks must be a finite (tracks, steps, 3) array, got shape {points.shape}")
+        object.__setattr__(self, "points", points)
+
+
+@dataclass(frozen=True)
 class Turn:
     """One policy decision: move (``chunk`` of shape steps × action_dim), say something, or finish."""
 
@@ -124,6 +184,7 @@ class Turn:
     text: str = ""
     tokens: tuple[str, ...] = ()
     boxes: tuple[Box, ...] = ()
+    tracks: tuple[Tracks, ...] = ()
     inputs: dict[str, float | int | str] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
     activations: dict[str, Any] | None = None
