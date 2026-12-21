@@ -1,4 +1,7 @@
-"""archscope on Hugging Face ZeroGPU: watch Ora decide what to do, layer by layer, and read any model's architecture."""
+"""archscope on Hugging Face ZeroGPU: watch a robot policy decide, layer by layer, and read any model's architecture.
+
+The policy here is the Ora adapter from examples/ora_yam; a ZeroGPU Space holds one large model.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +14,8 @@ import gradio as gr
 import numpy as np
 import spaces
 import torch
-from ora_policy import CAMERA_KEYS, OraPolicy
+from ora_policy import CAMERA_KEYS
+from ora_policy import OraPolicy as ExamplePolicy
 from PIL import Image, ImageDraw
 
 from archscope.export import standalone_html
@@ -24,13 +28,14 @@ from archscope.tree import build_tree
 EXAMPLES = Path(__file__).parent / "examples"
 HOME_STATE = np.asarray(json.loads((EXAMPLES / "home_state.json").read_text())["state"], np.float32)
 DEFAULT_PROMPT = "put the plastic bottles in the bin"
-TURN_CHOICES = {"Let Ora choose": None, "Act (5 action tokens)": "action", "Plan in words": "text"}
+TURN_CHOICES = {"Let the model choose": None, "Act (5 action tokens)": "action", "Plan in words": "text"}
 ARM_PATHS = (("left gripper", 0, 1, "#2f6f9f"), ("right gripper", 10, 11, "#b4532a"))
 
-ORA = OraPolicy(device="cuda" if torch.cuda.is_available() else "cpu")
-TREE = build_tree(ORA.model)
-RECORDER = Recorder(ORA.model)
-TURN_LOCK = threading.Lock()  # the recorder and Ora's turn history belong to one request at a time
+POLICY = ExamplePolicy(device="cuda" if torch.cuda.is_available() else "cpu")
+POLICY_NAME = POLICY.describe().name
+TREE = build_tree(POLICY.model)
+RECORDER = Recorder(POLICY.model)
+TURN_LOCK = threading.Lock()  # the recorder and the policy's turn history belong to one request at a time
 
 
 KERNELS_COMPILED = threading.Event()  # set in this process once a turn has finished on this machine
@@ -46,16 +51,16 @@ def gpu_seconds(top, left, right, prompt, turn_choice) -> int:
 
 
 @spaces.GPU(duration=gpu_seconds)
-def ora_turn(top, left, right, prompt, turn_choice) -> tuple[Turn, dict, dict]:
+def policy_turn(top, left, right, prompt, turn_choice) -> tuple[Turn, dict, dict]:
     images = {key: np.asarray(image) for key, image in zip(CAMERA_KEYS, (top, left, right), strict=True)}
     with TURN_LOCK:
-        ORA.reset()
+        POLICY.reset()
         RECORDER.start()
         try:
-            turn = ORA.act(images, HOME_STATE, prompt, kind=TURN_CHOICES[turn_choice])
+            turn = POLICY.act(images, HOME_STATE, prompt, kind=TURN_CHOICES[turn_choice])
         finally:
             activations = RECORDER.stop()
-        graph = graph_payload("Ora", TREE, RECORDER)
+        graph = graph_payload(POLICY_NAME, TREE, RECORDER)
     return turn, activations, graph
 
 
@@ -98,18 +103,20 @@ def draw_paths(chunk: np.ndarray, size: tuple[int, int] = (360, 220)) -> Image.I
     return picture
 
 
-def run_ora(top, left, right, prompt, turn_choice):
+def run_policy(top, left, right, prompt, turn_choice):
     if top is None or left is None or right is None:
-        raise gr.Error("Ora needs all three camera frames.")
-    turn, activations, graph = ora_turn(top, left, right, prompt.strip() or DEFAULT_PROMPT, turn_choice)
+        raise gr.Error(f"{POLICY_NAME} needs all three camera frames.")
+    turn, activations, graph = policy_turn(top, left, right, prompt.strip() or DEFAULT_PROMPT, turn_choice)
     KERNELS_COMPILED.set()
     timings = ", ".join(f"{k.removesuffix('_ms')} {v / 1000:.1f} s" for k, v in turn.timings.items())
     inputs = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in turn.inputs.items())
     if turn.kind == "action":
-        said = f"**Ora acted.** Action tokens: `{' '.join(turn.tokens)}`, decoded into a {len(turn.chunk)}-step move."
+        tokens = " ".join(turn.tokens)
+        said = f"**{POLICY_NAME} acted.** Action tokens: `{tokens}`, decoded into a {len(turn.chunk)}-step move."
         paths = draw_paths(turn.chunk)
     else:
-        said = f"**Ora {'wrote a plan' if turn.kind == 'text' else 'said the task is done'}:**\n\n> {turn.text}"
+        what = "wrote a plan" if turn.kind == "text" else "said the task is done"
+        said = f"**{POLICY_NAME} {what}:**\n\n> {turn.text}"
         paths = None
     summary = f"{said}\n\n{timings}. Input: {inputs}."
     view = embed(standalone_html(graph, {0: activations}, step=0))
@@ -134,12 +141,13 @@ def example(prefix: str) -> list[str]:
 with gr.Blocks(title="archscope") as demo:
     gr.Markdown(
         "# archscope\n"
-        "See inside a robot policy while it decides. [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16) is a 9.4B "
-        "vision-language-action model: it reads three camera frames, the robot's pose and a task, then either writes "
+        "See inside a robot policy while it decides. The local app runs any PyTorch policy that has an archscope "
+        "adapter; this Space runs one example, [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), a 9.4B "
+        "vision-language-action model. It reads three camera frames, the robot's pose and a task, then either writes "
         "a plan or emits five action tokens that move two arms. Below, every module is coloured by how "
         "strongly it responded. [Code and local app](https://github.com/Ryukijano/archscope)."
     )
-    with gr.Tab("Ora on ZeroGPU"):
+    with gr.Tab(f"Example policy ({POLICY_NAME})"):
         with gr.Row():
             top = gr.Image(label="overhead camera", type="numpy", height=200)
             left = gr.Image(label="left wrist camera", type="numpy", height=200)
@@ -147,15 +155,15 @@ with gr.Blocks(title="archscope") as demo:
         with gr.Row():
             prompt = gr.Textbox(label="task", value=DEFAULT_PROMPT, scale=3)
             turn_choice = gr.Radio(list(TURN_CHOICES), value="Act (5 action tokens)", label="turn", scale=2)
-            go = gr.Button("Run Ora", variant="primary", scale=1)
+            go = gr.Button("Run", variant="primary", scale=1)
         gr.Examples(
             [
                 [*example("isaac"), DEFAULT_PROMPT, "Act (5 action tokens)"],
                 [*example("isaac"), DEFAULT_PROMPT, "Plan in words"],
-                [*example("mujoco"), DEFAULT_PROMPT, "Let Ora choose"],
+                [*example("mujoco"), DEFAULT_PROMPT, "Let the model choose"],
             ],
             inputs=[top, left, right, prompt, turn_choice],
-            example_labels=["Isaac Sim scene, act", "Isaac Sim scene, plan", "Ora's own MuJoCo scene, Ora chooses"],
+            example_labels=["Isaac Sim scene, act", "Isaac Sim scene, plan", "Ora's own MuJoCo scene, model chooses"],
         )
         gr.Markdown(
             "The robot is at its home pose, and each run is a single turn with no earlier context. An action turn "
@@ -165,10 +173,10 @@ with gr.Blocks(title="archscope") as demo:
         with gr.Row():
             said = gr.Markdown()
         with gr.Row():
-            boxed = gr.Image(label="what Ora pointed at (overhead camera)", interactive=False, height=260)
+            boxed = gr.Image(label="what the model pointed at (overhead camera)", interactive=False, height=260)
             paths = gr.Image(label="planned gripper paths, seen from above", interactive=False, height=260)
-        ora_view = gr.HTML()
-        go.click(run_ora, [top, left, right, prompt, turn_choice], [said, boxed, paths, ora_view])
+        arch_view = gr.HTML()
+        go.click(run_policy, [top, left, right, prompt, turn_choice], [said, boxed, paths, arch_view])
     with gr.Tab("Any model's architecture"):
         gr.Markdown(
             "Any Hugging Face model, built without downloading its weights: repeated layers are folded into patterns "
