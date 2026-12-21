@@ -153,6 +153,23 @@ class ConnectionsApiTest(Isolated):
             self.assertEqual(self.call("/api/connectors")[0], 200)  # reading the state needs no key
         self.assertEqual(self.app.stream_url, "http://{host}:8211/")
 
+    def test_links_from_a_file_open_at_startup(self):
+        address = f"tcp://127.0.0.1:{self.policy_port}"
+        SavedKeys().save("lab", self.key)
+        links = Links(
+            None,
+            connectors.parse(
+                {
+                    "archscope_connectors": 1,
+                    "policy": {"address": address, "key": "saved:lab"},
+                    "stream": {"address": "http://{host}:8211/"},
+                }
+            ),
+        )
+        links.open_all(self.app)
+        self.assertEqual([s["state"] for s in links.status()], ["not set", "connected", "connected"])
+        self.assertEqual(self.app.stream_url, "http://{host}:8211/")
+
     def test_a_link_that_fails_at_startup_is_reported_not_fatal(self):
         links = Links(None, {"policy": Connector("policy", "tcp://127.0.0.1:9")})
         links.open_all(self.app)

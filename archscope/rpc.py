@@ -180,19 +180,27 @@ def _answer(target: object, methods: frozenset[str], message: dict) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
-def _authenticate(sock: socket.socket, secret: bytes) -> bool:
-    """Server side: challenge the client and tell it the verdict either way."""
+def _authenticate(sock: socket.socket, secret: bytes, log: Callable[[str], None]) -> bool:
+    """Server side: challenge the client and tell it the verdict either way.
+
+    Only a wrong answer is logged; a client that closes without answering (a port probe) is not.
+    """
     nonce = secrets.token_hex(16)
     try:
         sock.settimeout(HANDSHAKE_TIMEOUT_S)
         send(sock, {"archscope_rpc": PROTOCOL, "nonce": nonce})
         answer = receive(sock, HELLO_BYTES)
-        ok = isinstance(answer, dict) and hmac.compare_digest(str(answer.get("mac", "")), _mac(secret, nonce))
-        send(sock, {"ok": True} if ok else {"error": "unauthorized"})
-        sock.settimeout(None)
-        return ok
     except (OSError, ValueError):
         return False
+    ok = isinstance(answer, dict) and hmac.compare_digest(str(answer.get("mac", "")), _mac(secret, nonce))
+    if not ok:
+        log("refused a client with the wrong key")
+    try:
+        send(sock, {"ok": True} if ok else {"error": "unauthorized"})
+        sock.settimeout(None)
+    except OSError:
+        return False
+    return ok
 
 
 def _listen(host: str, port: int) -> socket.socket:
@@ -219,8 +227,7 @@ def serve_threaded(
 
     def client(sock: socket.socket) -> None:
         with sock:
-            if not _authenticate(sock, key):
-                log("refused a client with the wrong key")
+            if not _authenticate(sock, key, log):
                 return
             while True:
                 try:
@@ -266,10 +273,9 @@ def serve_polled(
             sock: socket.socket | None = ready.data
             if sock is None:
                 client, _ = server.accept()
-                if _authenticate(client, shared):
+                if _authenticate(client, shared, log):
                     selector.register(client, selectors.EVENT_READ, data=client)
                 else:
-                    log("refused a client with the wrong key")
                     client.close()
                 continue
             try:

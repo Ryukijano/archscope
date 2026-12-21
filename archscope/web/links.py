@@ -66,7 +66,7 @@ class Links:
         for role in connectors.ROLES:
             if role in self.links:
                 try:
-                    self._apply(app, self.links[role], self.links[role].secret(self.saved))
+                    self._apply(app, self.links[role], self._secret(self.links[role], None))
                 except Exception as exc:
                     self._record(self.links[role], None, exc)
 
@@ -92,8 +92,7 @@ class Links:
             self.saved.save(connector.role, entered_key)
             connector = dataclasses.replace(connector, key=KeyRef("saved", connector.role))
         try:
-            secret = connector.secret(self.saved) if connector.role != "stream" else b""
-            self._apply(app, connector, secret)
+            self._apply(app, connector, self._secret(connector, None))
         except Exception as exc:
             self._record(connector, None, exc)
             state, detail = _classify(exc)
