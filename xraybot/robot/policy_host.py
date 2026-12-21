@@ -1,6 +1,6 @@
 """Host a ``Policy``: check its turns against its spec and, for torch models, record architecture and activations.
 
-The same host runs in the app's process or in its own (``archscope policy``), where
+The same host runs in the app's process or in its own (``xraybot policy``), where
 ``RemotePolicy`` reaches it. Both expose info, graph, reset and act.
 """
 
@@ -15,11 +15,11 @@ from typing import Any
 
 import numpy as np
 
-from archscope.connectors import ConnectorError, KeyRef, fingerprint
-from archscope.graph import graph_payload
-from archscope.robot.interfaces import Policy
-from archscope.robot.types import CameraGeometry, PolicySpec, Turn, from_wire
-from archscope.rpc import LOOPBACK, Address, Proxy, load_object, serve_threaded
+from xraybot.connectors import ConnectorError, KeyRef, fingerprint
+from xraybot.graph import graph_payload
+from xraybot.robot.interfaces import Policy
+from xraybot.robot.types import CameraGeometry, PolicySpec, Turn, from_wire
+from xraybot.rpc import LOOPBACK, Address, Proxy, load_object, serve_threaded
 
 POLICY_METHODS = ("info", "graph", "reset", "act")
 
@@ -32,8 +32,8 @@ class PolicyHost:
         self.tree = self.recorder = None
         module = policy.module()
         if module is not None:
-            from archscope.record import Recorder
-            from archscope.tree import build_tree
+            from xraybot.record import Recorder
+            from xraybot.tree import build_tree
 
             self.tree = build_tree(module)
             self.recorder = Recorder(module)
@@ -93,7 +93,7 @@ class PolicyHost:
 
 
 class RemotePolicy:
-    """A ``PolicyHost`` served by ``archscope policy``."""
+    """A ``PolicyHost`` served by ``xraybot policy``."""
 
     def __init__(self, address: Address, secret: bytes | None = None) -> None:
         self.proxy = Proxy(address, "policy", secret)
@@ -137,15 +137,15 @@ def serve_policy(make: Callable[[], Policy], args: argparse.Namespace, parser: a
         parser.error(str(exc))
     started = time.perf_counter()
     host = PolicyHost(make(), warmup=not args.no_warmup)
-    log = lambda message: print(f"[archscope policy] {message}", flush=True)
+    log = lambda message: print(f"[xraybot policy] {message}", flush=True)
     log(f"{host.spec.name} ready in {time.perf_counter() - started:.0f}s; key {args.key} ({fingerprint(secret)})")
     serve_threaded(host, POLICY_METHODS, args.port, log, host=args.host, secret=secret)
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="archscope policy", description="Serve a policy to the archscope app.")
+    parser = argparse.ArgumentParser(prog="xraybot policy", description="Serve a policy to the xraybot app.")
     parser.add_argument(
-        "spec", help="module:Class or path/to/file.py:Class implementing archscope.robot.interfaces.Policy"
+        "spec", help="module:Class or path/to/file.py:Class implementing xraybot.robot.interfaces.Policy"
     )
     add_serve_options(parser)
     args = parser.parse_args(argv)

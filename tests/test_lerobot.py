@@ -17,14 +17,14 @@ import unittest
 
 import numpy as np
 
-from archscope.lerobot.embodiment import GRIP_STEPS, JOG_STEP_M, SETTLE_STEPS, LeRobotRobot
-from archscope.lerobot.policy import _refusal
-from archscope.lerobot.robots import ROBOTS
-from archscope.lerobot.station import _succeeded
-from archscope.robot.interfaces import check_compatible
-from archscope.robot.station import OneThreadStation
-from archscope.robot.types import Camera, PolicySpec, StationInfo
 from tests.fake_station import FakeStation
+from xraybot.lerobot.embodiment import GRIP_STEPS, JOG_STEP_M, SETTLE_STEPS, LeRobotRobot
+from xraybot.lerobot.policy import _refusal
+from xraybot.lerobot.robots import ROBOTS
+from xraybot.lerobot.station import _succeeded
+from xraybot.robot.interfaces import check_compatible
+from xraybot.robot.station import OneThreadStation
+from xraybot.robot.types import Camera, PolicySpec, StationInfo
 
 
 def libero_info(env: str = "libero") -> StationInfo:
@@ -104,14 +104,14 @@ class RobotAdapter(unittest.TestCase):
 
 class CommandLine(unittest.TestCase):
     def test_the_lerobot_commands_reach_their_own_options(self) -> None:
-        from archscope import cli
+        from xraybot import cli
 
         for part, option in (("station", "--task-id"), ("policy", "--rename")):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as exit_:
                 cli.main(["lerobot", part, "--help"])
             self.assertEqual(exit_.exception.code, 0)
-            self.assertIn(f"archscope lerobot {part}", out.getvalue())
+            self.assertIn(f"xraybot lerobot {part}", out.getvalue())
             self.assertIn(option, out.getvalue())
             self.assertIn("--key", out.getvalue())
 
@@ -197,7 +197,7 @@ class ViewCamera(unittest.TestCase):
     def setUp(self) -> None:
         import mujoco
 
-        from archscope.lerobot.mujoco_scene import MujocoScene
+        from xraybot.lerobot.mujoco_scene import MujocoScene
 
         model = mujoco.MjModel.from_xml_string(SPHERE_SCENE)
         data = mujoco.MjData(model)

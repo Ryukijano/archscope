@@ -4,10 +4,10 @@ import unittest
 
 from torch import nn
 
-from archscope.export import standalone_html
-from archscope.graph import graph_payload
-from archscope.record import Recorder
-from archscope.tree import build_tree
+from xraybot.export import standalone_html
+from xraybot.graph import graph_payload
+from xraybot.record import Recorder
+from xraybot.tree import build_tree
 
 
 class ExportTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class ExportTest(unittest.TestCase):
         self.model(__import__("torch").ones(1, 4))
         overlay = recorder.stop()
         html = standalone_html(graph_payload("toy", build_tree(self.model), recorder), {0: overlay}, step=0)
-        data = json.loads(html.split('id="archscope-data">')[1].split("</script>")[0])
+        data = json.loads(html.split('id="xraybot-data">')[1].split("</script>")[0])
         self.assertEqual(data["step"], 0)
         self.assertEqual(set(data["activations"]["0"]["rms"]), set(overlay["rms"]))
 

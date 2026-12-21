@@ -1,4 +1,4 @@
-"""Ora (Amazon FAR's vision-language-action model) as an archscope policy.
+"""Ora (Amazon FAR's vision-language-action model) as an xraybot policy.
 
 Ora's own input lowering, turn protocol and action decoder, run in plain PyTorch.
 Needs Ora's repository on the path and transformers with Qwen3.5 support
@@ -34,8 +34,8 @@ from ora.inference.checkpoint import native_config
 from ora.utils.class_path import resolve_class
 from PIL import Image
 
-from archscope.robot.interfaces import Policy
-from archscope.robot.types import Box, Camera, Path2D, PolicySpec, Turn
+from xraybot.robot.interfaces import Policy
+from xraybot.robot.types import Box, Camera, Path2D, PolicySpec, Turn
 
 CHECKPOINT_REPO = "Amazon-FAR/Ora-BF16"
 CHECKPOINT_REVISION = "88b958391af7f29bcbbd166727d104d45391b713"  # the revision Ora's code pins as of c7198cb
@@ -52,7 +52,7 @@ def checkpoint() -> Path:
     from huggingface_hub import snapshot_download
 
     revision = os.environ.get("ORA_REVISION", CHECKPOINT_REVISION)
-    folder = Path.home() / ".cache" / "archscope" / f"Ora-BF16-{revision[:12]}"
+    folder = Path.home() / ".cache" / "xraybot" / f"Ora-BF16-{revision[:12]}"
     return Path(snapshot_download(CHECKPOINT_REPO, revision=revision, local_dir=folder))
 
 

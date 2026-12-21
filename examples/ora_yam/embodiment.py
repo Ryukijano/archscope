@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from archscope.robot.interfaces import Embodiment
-from archscope.robot.types import ArmPose, StationInfo
+from xraybot.robot.interfaces import Embodiment
+from xraybot.robot.types import ArmPose, StationInfo
 
 IDENTITY_ROT6D = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 ARM_OFFSETS = {"left": 0, "right": 10}

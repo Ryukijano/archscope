@@ -1,4 +1,4 @@
-"""Calls between archscope processes: a method name and keyword arguments in, a result or an error out.
+"""Calls between xraybot processes: a method name and keyword arguments in, a result or an error out.
 
 The policy, the simulator and the web app usually run in different Python
 environments, so nothing is pickled. Each frame is a JSON header followed by
@@ -33,9 +33,9 @@ from typing import Any
 
 import numpy as np
 
-from archscope.connectors import default_key
+from xraybot.connectors import default_key
 
-PROTOCOL = 2
+PROTOCOL = 1
 _LENGTH = struct.Struct("!Q")
 MAX_FRAME_BYTES = 256 << 20  # several camera frames of a step fit many times over
 HELLO_BYTES = 4096  # handshake frames are small; a larger one is refused unread
@@ -53,11 +53,11 @@ class UnauthorizedError(ConnectionError):
 
 
 class ProtocolError(ConnectionError):
-    """The other end does not speak this version of the archscope protocol."""
+    """The other end does not speak this version of the xraybot protocol."""
 
 
 def _mac(secret: bytes, side: str, server_nonce: str, client_nonce: str) -> str:
-    message = f"archscope-rpc-{PROTOCOL}:{side}:{server_nonce}:{client_nonce}".encode()
+    message = f"xraybot-rpc-{PROTOCOL}:{side}:{server_nonce}:{client_nonce}".encode()
     return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
@@ -71,9 +71,9 @@ def handshake(sock: socket.socket, secret: bytes) -> None:
     try:
         hello = receive(sock, HELLO_BYTES)
     except TimeoutError:
-        raise ProtocolError("no handshake from the server: it is not archscope, or an archscope before 0.2") from None
-    if not isinstance(hello, dict) or hello.get("archscope_rpc") != PROTOCOL or not _is_nonce(hello.get("nonce")):
-        raise ProtocolError(f"the server does not speak archscope protocol {PROTOCOL}: {str(hello)[:80]}")
+        raise ProtocolError("no handshake from the server: it is not an xraybot server") from None
+    if not isinstance(hello, dict) or hello.get("xraybot_rpc") != PROTOCOL or not _is_nonce(hello.get("nonce")):
+        raise ProtocolError(f"the server does not speak xraybot protocol {PROTOCOL}: {str(hello)[:80]}")
     server_nonce, client_nonce = hello["nonce"], secrets.token_hex(16)
     send(sock, {"mac": _mac(secret, "client", server_nonce, client_nonce), "nonce": client_nonce})
     verdict = receive(sock, HELLO_BYTES)
@@ -148,7 +148,7 @@ def receive(sock: socket.socket, limit: int = MAX_FRAME_BYTES) -> Any:
 class Proxy:
     """A connection to one server. Calls are serialized; after a dropped connection the next call reconnects.
 
-    ``secret`` is the shared key; by default this user's key (see ``archscope.connectors.default_key``).
+    ``secret`` is the shared key; by default this user's key (see ``xraybot.connectors.default_key``).
     """
 
     def __init__(self, address: Address, name: str, secret: bytes | None = None) -> None:
@@ -196,7 +196,7 @@ def _authenticate(sock: socket.socket, secret: bytes, log: Callable[[str], None]
     server_nonce = secrets.token_hex(16)
     try:
         sock.settimeout(HANDSHAKE_TIMEOUT_S)
-        send(sock, {"archscope_rpc": PROTOCOL, "nonce": server_nonce})
+        send(sock, {"xraybot_rpc": PROTOCOL, "nonce": server_nonce})
         answer = receive(sock, HELLO_BYTES)
     except (OSError, ValueError):
         return False
@@ -309,7 +309,7 @@ def load_object(spec: str) -> Any:
     if not target.endswith(".py"):
         return getattr(importlib.import_module(target), attr)
     path = Path(target).resolve()
-    name = f"_archscope_{path.stem}"
+    name = f"_xraybot_{path.stem}"
     if name not in sys.modules:
         sys.path.insert(0, str(path.parent))
         loader = importlib.util.spec_from_file_location(name, path)

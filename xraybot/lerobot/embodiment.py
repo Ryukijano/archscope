@@ -10,9 +10,9 @@ import math
 
 import numpy as np
 
-from archscope.lerobot.robots import ROBOTS, SimRobot
-from archscope.robot.interfaces import Embodiment
-from archscope.robot.types import ArmPose, StationInfo
+from xraybot.lerobot.robots import ROBOTS, SimRobot
+from xraybot.robot.interfaces import Embodiment
+from xraybot.robot.types import ArmPose, StationInfo
 
 JOG_STEP_M = 0.006  # gripper travel per control step while jogging, about half the controller's top speed
 SETTLE_STEPS = 4

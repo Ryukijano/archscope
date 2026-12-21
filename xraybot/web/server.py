@@ -16,14 +16,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
-from archscope.rpc import RemoteError
-from archscope.web.app import App
-from archscope.web.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from archscope.web.links import Links, parse_connector
+from xraybot.rpc import RemoteError
+from xraybot.web.app import App
+from xraybot.web.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from xraybot.web.links import Links, parse_connector
 
 STATIC = Path(__file__).with_name("static")
 MAX_BODY = 1 << 20
-KEY_HEADER = "X-Archscope-Key"
+KEY_HEADER = "X-Xraybot-Key"
 GUARDED = {"/api/connectors", "/api/connectors/test"}  # these reach out to any address, with keys
 
 
@@ -151,7 +151,7 @@ def _is_loopback(address: str) -> bool:
 def make_handler(
     app: App, links: Links | None = None, app_key: Callable[[], bytes] | None = None
 ) -> type[BaseHTTPRequestHandler]:
-    """``app_key`` returns the key a request from another machine must send in ``X-Archscope-Key`` to change
+    """``app_key`` returns the key a request from another machine must send in ``X-Xraybot-Key`` to change
     connections; requests from this machine need none. Without it, only this machine can change them."""
     table = routes(app, links)
     runs = app.runs.resolve()
@@ -255,7 +255,7 @@ def serve(
 ) -> None:
     server = ThreadingHTTPServer((host, port), make_handler(app, links, app_key))
     url = f"http://{'localhost' if host in ('0.0.0.0', '::') else host}:{server.server_address[1]}/"
-    print(f"[archscope] {url}", flush=True)
+    print(f"[xraybot] {url}", flush=True)
     if open_browser:
         import webbrowser
 

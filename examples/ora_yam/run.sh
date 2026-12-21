@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ora driving two YAM arms in Isaac Sim, explained by archscope. Three processes, three Python environments:
+# Ora driving two YAM arms in Isaac Sim, explained by xraybot. Three processes, three Python environments:
 #
 #   ./run.sh up         # all three below, in the background; Ctrl-C stops them
 #   ./run.sh export     # once: export the scene from Ora's MuJoCo simulator (abc_sim)
@@ -54,18 +54,18 @@ case "${1:-}" in
     : "${ISAAC_PYTHON:?set ISAAC_PYTHON in local.env (a Python with isaacsim)}"
     stream=()
     [ -n "${STREAM:-}" ] && stream=(--stream "$STREAM" ${PUBLIC_IP:+--public-ip "$PUBLIC_IP"})
-    PYTHONPATH="$ROOT" exec env ${ISAAC_ENV:-} "$ISAAC_PYTHON" -m archscope.isaac.server --scene "$HERE/scene.py:build_scene" \
+    PYTHONPATH="$ROOT" exec env ${ISAAC_ENV:-} "$ISAAC_PYTHON" -m xraybot.isaac.server --scene "$HERE/scene.py:build_scene" \
       --port "$STATION_PORT" "${stream[@]}" "$@" ;;
   policy)
     shift
     : "${ORA_POLICY_PYTHON:?set ORA_POLICY_PYTHON in local.env (torch + transformers with Qwen3.5)}"
     PYTHONPATH="${ORA_POLICY_PYTHONPATH:+$ORA_POLICY_PYTHONPATH:}$ORA_ROOT:$ROOT" \
-      exec env ${POLICY_ENV:-} "$ORA_POLICY_PYTHON" -m archscope.cli policy "$HERE/policy.py:OraPolicy" --port "$POLICY_PORT" "$@" ;;
+      exec env ${POLICY_ENV:-} "$ORA_POLICY_PYTHON" -m xraybot.cli policy "$HERE/policy.py:OraPolicy" --port "$POLICY_PORT" "$@" ;;
   app)
     shift
     stream=()
     [ -n "${STREAM:-}" ] && [ -n "${STREAM_VIEWER_URL:-}" ] && stream=(--stream "$STREAM_VIEWER_URL")
-    PYTHONPATH="$ROOT:$ORA_ROOT:$ORA_ROOT/serving/sglang" exec "$ORA_SIM_PYTHON" -m archscope.cli serve \
+    PYTHONPATH="$ROOT:$ORA_ROOT:$ORA_ROOT/serving/sglang" exec "$ORA_SIM_PYTHON" -m xraybot.cli serve \
       --station "tcp://127.0.0.1:$STATION_PORT" --policy "tcp://127.0.0.1:$POLICY_PORT" --host "$APP_HOST" --port "$APP_PORT" \
       --runs "${RUNS_DIR:-$HERE/runs}" "${stream[@]}" "$@" ;;
   *)

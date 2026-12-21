@@ -1,12 +1,12 @@
-"""Connectors: how the archscope app finds the station, the policy and the simulator's stream.
+"""Connectors: how the xraybot app finds the station, the policy and the simulator's stream.
 
 The specification is docs/connectors.md; this module is its reference implementation.
 A connector file names each link's address and where its key comes from, never the key itself:
 
     {
-      "archscope_connectors": 1,
+      "xraybot_connectors": 1,
       "station": {"address": "tcp://127.0.0.1:8796", "key": "default"},
-      "policy": {"address": "tcp://gpu-box:8797", "key": "env:ARCHSCOPE_POLICY_KEY"},
+      "policy": {"address": "tcp://gpu-box:8797", "key": "env:XRAYBOT_POLICY_KEY"},
       "stream": {"address": "http://{host}:8211/"}
     }
 """
@@ -26,11 +26,11 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 VERSION = 1
-VERSION_FIELD = "archscope_connectors"
+VERSION_FIELD = "xraybot_connectors"
 Role = Literal["station", "policy", "stream"]
 ROLES: tuple[Role, ...] = ("station", "policy", "stream")
-KEY_PREFIX = "asc_"
-KEY_ENV = "ARCHSCOPE_KEY_FILE"
+KEY_PREFIX = "xrb_"
+KEY_ENV = "XRAYBOT_KEY_FILE"
 _SAVED_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -40,17 +40,17 @@ class ConnectorError(ValueError):
 
 
 def config_dir() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "archscope"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "xraybot"
 
 
 def new_key() -> str:
-    """A new key: ``asc_`` and 43 URL-safe characters (32 random bytes)."""
+    """A new key: ``xrb_`` and 43 URL-safe characters (32 random bytes)."""
     return KEY_PREFIX + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
 
 
 def fingerprint(secret: bytes) -> str:
     """Eight hex characters that identify a key without revealing any of it; equal keys have equal fingerprints."""
-    return hashlib.sha256(b"archscope-key\0" + secret).hexdigest()[:8]
+    return hashlib.sha256(b"xraybot-key\0" + secret).hexdigest()[:8]
 
 
 def write_private(path: Path, data: bytes) -> None:
@@ -68,10 +68,8 @@ def default_key_file() -> Path:
 
 
 def _key_from_file(path: Path) -> bytes:
-    """A key file's key in its printable form: an ``asc_`` key as written; a 0.1 file's raw bytes as hex."""
-    raw = path.read_bytes()
-    text = raw.strip()
-    return text if text.startswith(KEY_PREFIX.encode()) else raw.hex().encode()
+    """A key file's key: its text, without surrounding whitespace."""
+    return path.read_bytes().strip()
 
 
 def _key_file(path: Path) -> bytes:
@@ -89,7 +87,7 @@ def _key_file(path: Path) -> bytes:
 
 
 def default_key() -> bytes:
-    """This user's link key. Files written by archscope 0.1 hold 32 raw bytes, which read as 64 hex characters."""
+    """This user's link key."""
     return _key_file(default_key_file())
 
 

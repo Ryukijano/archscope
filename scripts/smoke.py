@@ -1,7 +1,7 @@
-"""Start `archscope demo`, run a short episode over HTTP and check it finished.
+"""Start `xraybot demo`, run a short episode over HTTP and check it finished.
 
 Used by CI; also handy after any local change. The first run downloads the checkpoint, so it may take minutes:
-    python scripts/smoke.py [aloha|libero] [--archscope PATH] [--port N] [--chunks N]
+    python scripts/smoke.py [aloha|libero] [--xraybot PATH] [--port N] [--chunks N]
 """
 
 from __future__ import annotations
@@ -36,11 +36,11 @@ def wait(predicate, seconds: float, what: str) -> float:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("preset", nargs="?", default="aloha")
-    parser.add_argument("--archscope", default="archscope")
+    parser.add_argument("--xraybot", default="xraybot")
     parser.add_argument("--port", type=int, default=8899)
     parser.add_argument("--chunks", type=int, default=2)
     args = parser.parse_args()
-    command = [args.archscope, "demo", args.preset, "--port", str(args.port), "--runs", "/tmp/archscope-smoke"]
+    command = [args.xraybot, "demo", args.preset, "--port", str(args.port), "--runs", "/tmp/xraybot-smoke"]
     process = subprocess.Popen(command)
     try:
         up = wait(lambda: call(args.port, "/api/config") is not None, 900, "the page")

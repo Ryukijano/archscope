@@ -3,8 +3,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "archscope"
-version = "0.1.0"
+name = "xraybot"
+version = "0.2.0"
 description = "See inside a robot policy while it acts: LeRobot checkpoints in LeRobot simulators, or any PyTorch policy."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -12,10 +12,10 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "pillow>=9"]
 
 [project.urls]
-Homepage = "https://github.com/Ryukijano/archscope"
-Source = "https://github.com/Ryukijano/archscope"
-Issues = "https://github.com/Ryukijano/archscope/issues"
-Demo = "https://huggingface.co/spaces/Ryukijano/archscope"
+Homepage = "https://github.com/Ryukijano/xraybot"
+Source = "https://github.com/Ryukijano/xraybot"
+Issues = "https://github.com/Ryukijano/xraybot/issues"
+Demo = "https://huggingface.co/spaces/Ryukijano/xraybot"
 
 [project.optional-dependencies]
 torch = ["torch>=2.1"]
@@ -26,13 +26,13 @@ libero = ["lerobot[aloha,smolvla,libero]>=0.7.1,<0.8; python_version >= '3.12' a
 dev = ["torch>=2.1", "ruff==0.17.8", "mypy==2.5.0"]
 
 [project.scripts]
-archscope = "archscope.cli:main"
+xraybot = "xraybot.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["archscope*"]
+include = ["xraybot*"]
 
 [tool.setuptools.package-data]
-"archscope.web" = ["static/*.html", "static/*.css", "static/js/*.js"]
+"xraybot.web" = ["static/*.html", "static/*.css", "static/js/*.js"]
 
 [tool.ruff]
 line-length = 120
@@ -43,11 +43,11 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "RUF"]
 ignore = ["E731", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["archscope"]
+known-first-party = ["xraybot"]
 
 [tool.mypy]
 python_version = "3.10"
-packages = ["archscope"]
+packages = ["xraybot"]
 ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true

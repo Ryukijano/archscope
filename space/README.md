@@ -1,5 +1,5 @@
 ---
-title: archscope
+title: xraybot
 emoji: 🔭
 colorFrom: yellow
 colorTo: blue
@@ -13,16 +13,16 @@ models:
 short_description: See inside a robot policy while it decides
 ---
 
-# archscope on ZeroGPU
+# xraybot on ZeroGPU
 
-archscope shows what a robot policy does inside while it decides. This Space runs one example policy, [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), because a ZeroGPU Space holds one large model. The local app runs any PyTorch policy that has an archscope adapter.
+xraybot shows what a robot policy does inside while it decides. This Space runs one example policy, [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), because a ZeroGPU Space holds one large model. The local app runs any PyTorch policy that has an xraybot adapter.
 
 Two tabs:
 
 - Example policy (Ora): give the policy three camera frames and a task. It acts or writes a plan. You see what it pointed at, where it would move each gripper, and how strongly each of its modules responded.
 - Any model's architecture: enter a Hugging Face model id to see its modules with repeated layers folded. It runs on CPU and downloads no weights.
 
-The full app, which drives a robot in a simulator and lets you take control, runs locally. See [github.com/Ryukijano/archscope](https://github.com/Ryukijano/archscope).
+The full app, which drives a robot in a simulator and lets you take control, runs locally. See [github.com/Ryukijano/xraybot](https://github.com/Ryukijano/xraybot).
 
 ## Credits
 

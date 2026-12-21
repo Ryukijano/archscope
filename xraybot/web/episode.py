@@ -9,7 +9,7 @@ import traceback
 from collections.abc import Callable
 from typing import Any
 
-from archscope.web.errors import ConflictError
+from xraybot.web.errors import ConflictError
 
 
 class Status(str, enum.Enum):

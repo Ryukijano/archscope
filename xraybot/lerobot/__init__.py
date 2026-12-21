@@ -1,4 +1,4 @@
-"""LeRobot checkpoints and simulators in archscope: ``LeRobotPolicy``, ``LeRobotStation`` and their robot adapter.
+"""LeRobot checkpoints and simulators in xraybot: ``LeRobotPolicy``, ``LeRobotStation`` and their robot adapter.
 
 Importing this package does not import LeRobot; the policy and the station do, when they are built.
 """
@@ -29,5 +29,5 @@ def lerobot_missing() -> str:
     if sys.version_info < MIN_PYTHON:
         return f"LeRobot needs Python 3.12 or newer; this is Python {sys.version_info.major}.{sys.version_info.minor}"
     if find_spec("lerobot") is None:
-        return 'LeRobot is not installed: pip install "archscope[lerobot]"'
+        return 'LeRobot is not installed: pip install "xraybot[lerobot]"'
     return ""

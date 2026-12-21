@@ -1,4 +1,4 @@
-# How archscope fits together
+# How xraybot fits together
 
 Three processes, often in three Python environments:
 
@@ -13,7 +13,7 @@ the joint positions from the station and the state and action conventions of the
 
 ## Contracts
 
-All of them are in `archscope/robot/`.
+All of them are in `xraybot/robot/`.
 
 | File | Contents |
 |---|---|
@@ -40,7 +40,7 @@ In-process and remote implementations are interchangeable:
 
 ## LeRobot
 
-`archscope/lerobot/` runs LeRobot checkpoints in LeRobot simulators. LeRobot is imported only when a policy or station is built.
+`xraybot/lerobot/` runs LeRobot checkpoints in LeRobot simulators. LeRobot is imported only when a policy or station is built.
 
 | File | Contents |
 |---|---|
@@ -50,11 +50,11 @@ In-process and remote implementations are interchangeable:
 | `robots.py` | Per-simulator column names, how to hold still, and where the gripper is. No LeRobot import. |
 | `mujoco_scene.py` | The free view camera, its `CameraGeometry`, and movable objects, through the simulator's MuJoCo model. |
 
-`scripts/lerobot_parity.py` compares a checkpoint's success under archscope with `lerobot-eval` on the same seeds. The test suite's `tests/fake_station.py` and `tests/fake_policies.py` are fixtures for driving the app without a simulator. They are not shipped.
+`scripts/lerobot_parity.py` compares a checkpoint's success under xraybot with `lerobot-eval` on the same seeds. The test suite's `tests/fake_station.py` and `tests/fake_policies.py` are fixtures for driving the app without a simulator. They are not shipped.
 
 ## Transport
 
-`archscope/rpc.py` carries a method name and keyword arguments, and returns a result or an error.
+`xraybot/rpc.py` carries a method name and keyword arguments, and returns a result or an error.
 
 - Framing: each frame is a length-prefixed JSON header, followed by raw buffers for numpy arrays and bytes. Dataclasses travel as dicts of their fields, and `types.from_wire` rebuilds them.
 - Threaded server: `serve_threaded` runs one thread per client. It serves the policy.
@@ -63,7 +63,7 @@ In-process and remote implementations are interchangeable:
 
 ## Web app
 
-`archscope/web/` has three layers:
+`xraybot/web/` has three layers:
 
 - `server.py`: HTTP only. It holds the route table and maps errors to status codes: 400 for bad input, 403 when another machine changes connections without the app's key, 404 for an unknown resource, 409 for an action not allowed in the current state, 503 when the station or policy fails, 500 for a bug.
 - `app.py`: what the app can do, with no HTTP: run an episode, report the robot state, jog, move objects.

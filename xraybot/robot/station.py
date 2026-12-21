@@ -10,9 +10,9 @@ from typing import Any
 
 import numpy as np
 
-from archscope.robot.interfaces import Station
-from archscope.robot.types import Body, CameraGeometry, Observation, RobotState, StationInfo, from_wire
-from archscope.rpc import Address, Proxy
+from xraybot.robot.interfaces import Station
+from xraybot.robot.types import Body, CameraGeometry, Observation, RobotState, StationInfo, from_wire
+from xraybot.rpc import Address, Proxy
 
 
 class RemoteStation(Station):

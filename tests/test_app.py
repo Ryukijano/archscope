@@ -13,14 +13,14 @@ from http.server import ThreadingHTTPServer
 
 import numpy as np
 
-from archscope import connectors, rpc
-from archscope.robot.interfaces import check_compatible
-from archscope.robot.loop import Driver
-from archscope.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
-from archscope.robot.types import Camera, PolicySpec, Turn
-from archscope.web.app import App, ConnectedPolicy, ConnectedRobot
-from archscope.web.server import make_handler
 from tests.fake_station import FakeStation, PlanarArms
+from xraybot import connectors, rpc
+from xraybot.robot.interfaces import check_compatible
+from xraybot.robot.loop import Driver
+from xraybot.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
+from xraybot.robot.types import Camera, PolicySpec, Turn
+from xraybot.web.app import App, ConnectedPolicy, ConnectedRobot
+from xraybot.web.server import make_handler
 
 
 def host(name: str) -> PolicyHost:

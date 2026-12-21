@@ -10,8 +10,8 @@ from typing import Any
 
 import numpy as np
 
-from archscope.robot.interfaces import Embodiment, PolicyService, Station
-from archscope.robot.types import ArmPose, CameraGeometry, Observation, Turn
+from xraybot.robot.interfaces import Embodiment, PolicyService, Station
+from xraybot.robot.types import ArmPose, CameraGeometry, Observation, Turn
 
 TRACKS_SHOWN = 256  # per group, in the file the page draws from; the full set is saved alongside
 

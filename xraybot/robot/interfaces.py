@@ -1,7 +1,7 @@
-"""The three things that plug into archscope: a policy, a robot adapter (embodiment) and a station (simulator).
+"""The three things that plug into xraybot: a policy, a robot adapter (embodiment) and a station (simulator).
 
 A **policy** turns camera frames, a state vector and a prompt into a ``Turn``.
-If it is a torch model, ``module()`` hands it to archscope, which then shows its
+If it is a torch model, ``module()`` hands it to xraybot, which then shows its
 architecture and per-step activations.
 
 An **embodiment** converts between the simulator's joint positions and the
@@ -22,7 +22,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from archscope.robot.types import (
+from xraybot.robot.types import (
     ArmPose,
     Body,
     CameraGeometry,

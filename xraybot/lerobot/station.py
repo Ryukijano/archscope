@@ -1,11 +1,11 @@
-"""A LeRobot simulator as an archscope station.
+"""A LeRobot simulator as an xraybot station.
 
 The simulator is built and stepped the way ``lerobot-eval`` does it: ``make_env`` with one synchronous env, the
 observation prepared and passed through the environment's own preprocessor, and each action through its
 postprocessor. What the policy receives is therefore what ``lerobot-eval`` would give it. Frames cross to the
 policy as 8-bit images: LeRobot's simulators render 8-bit images, so nothing is lost.
 
-Run it with ``archscope lerobot station libero --task libero_object``. It answers on one thread, because MuJoCo's
+Run it with ``xraybot lerobot station libero --task libero_object``. It answers on one thread, because MuJoCo's
 renderer must be used on the thread that created it.
 """
 
@@ -18,14 +18,14 @@ from typing import Any
 
 import numpy as np
 
-from archscope.lerobot.mujoco_scene import MujocoScene, find_mujoco
-from archscope.lerobot.robots import ROBOTS, numbered
-from archscope.robot.interfaces import Station
-from archscope.robot.types import Body, Camera, CameraGeometry, Observation, RobotState, StationInfo
+from xraybot.lerobot.mujoco_scene import MujocoScene, find_mujoco
+from xraybot.lerobot.robots import ROBOTS, numbered
+from xraybot.robot.interfaces import Station
+from xraybot.robot.types import Body, Camera, CameraGeometry, Observation, RobotState, StationInfo
 
 IMAGE_PREFIX = "observation.images."
 STATE_KEY = "observation.state"
-EMBODIMENT = "archscope.lerobot.embodiment:LeRobotRobot"
+EMBODIMENT = "xraybot.lerobot.embodiment:LeRobotRobot"
 
 
 class LeRobotStation(Station):
@@ -61,7 +61,7 @@ class LeRobotStation(Station):
         self.robot = ROBOTS.get(env) or numbered(env, len(state), action_dim)
         if (len(self.robot.state_names), len(self.robot.action_names)) != (len(state), action_dim):
             raise ValueError(
-                f"{env} gives {len(state)} state and takes {action_dim} action columns; archscope's table for it "
+                f"{env} gives {len(state)} state and takes {action_dim} action columns; xraybot's table for it "
                 f"names {len(self.robot.state_names)} and {len(self.robot.action_names)}"
             )
         self.cameras = tuple(Camera(key=k, height=f.shape[0], width=f.shape[1]) for k, f in frames.items())
@@ -84,7 +84,7 @@ class LeRobotStation(Station):
         unknown = [k for k in unknown if k != STATE_KEY]
         if unknown:
             raise NotImplementedError(
-                f"archscope passes images and one state vector; {self.env_type} also gives {unknown}"
+                f"xraybot passes images and one state vector; {self.env_type} also gives {unknown}"
             )
         frames = {}
         for key, value in observation.items():
@@ -166,7 +166,7 @@ class LeRobotStation(Station):
 
     def _scene(self) -> MujocoScene:
         if self.scene is None:
-            raise NotImplementedError(f"{self.env_type} is not a MuJoCo simulator archscope can reach into")
+            raise NotImplementedError(f"{self.env_type} is not a MuJoCo simulator xraybot can reach into")
         return self.scene
 
     def bodies(self) -> list[Body]:
@@ -207,11 +207,11 @@ def _succeeded(info: dict[str, Any]) -> bool:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from archscope.connectors import ConnectorError, KeyRef, fingerprint
-    from archscope.robot.interfaces import STATION_METHODS
-    from archscope.rpc import LOOPBACK, serve_polled
+    from xraybot.connectors import ConnectorError, KeyRef, fingerprint
+    from xraybot.robot.interfaces import STATION_METHODS
+    from xraybot.rpc import LOOPBACK, serve_polled
 
-    parser = argparse.ArgumentParser(prog="archscope lerobot station", description="Serve a LeRobot simulator.")
+    parser = argparse.ArgumentParser(prog="xraybot lerobot station", description="Serve a LeRobot simulator.")
     parser.add_argument("env", help="LeRobot env type, e.g. libero, aloha, pusht, metaworld")
     parser.add_argument("--task", help="the env's task or suite, e.g. libero_object or AlohaTransferCube-v0")
     parser.add_argument("--task-id", type=int, default=0, help="which task of a suite")
@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> None:
     started = time.perf_counter()
     station = LeRobotStation(args.env, task=args.task, task_id=args.task_id, seed=args.seed)
     info = station.info()
-    log = lambda message: print(f"[archscope station] {message}", flush=True)
+    log = lambda message: print(f"[xraybot station] {message}", flush=True)
     log(f"{info.simulator} ready in {time.perf_counter() - started:.0f}s: {info.task!r}; key {fingerprint(secret)}")
     serve_polled(station, STATION_METHODS, args.port, lambda: None, log, host=args.host, secret=secret)
 

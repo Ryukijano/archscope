@@ -1,6 +1,6 @@
-"""Check archscope's LeRobot integration against lerobot-eval: same checkpoint, simulator, tasks and seeds.
+"""Check xraybot's LeRobot integration against lerobot-eval: same checkpoint, simulator, tasks and seeds.
 
-It runs ``lerobot-eval`` and then the same episodes through archscope's station and policy, and reports both success
+It runs ``lerobot-eval`` and then the same episodes through xraybot's station and policy, and reports both success
 counts. It also checks that the first batch the policy receives is identical either way. Needs LeRobot and the
 simulator installed, and ``MUJOCO_GL=egl`` (or ``osmesa``) for MuJoCo simulators.
 
@@ -23,8 +23,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from archscope.lerobot.policy import IMAGE_PREFIX, LeRobotPolicy
-from archscope.lerobot.station import LeRobotStation
+from xraybot.lerobot.policy import IMAGE_PREFIX, LeRobotPolicy
+from xraybot.lerobot.station import LeRobotStation
 
 
 def lerobot_eval(args: argparse.Namespace, rename: dict[str, str]) -> tuple[int, int]:
@@ -48,7 +48,7 @@ def lerobot_eval(args: argparse.Namespace, rename: dict[str, str]) -> tuple[int,
 
 
 def first_batch_matches(station: LeRobotStation, policy: LeRobotPolicy) -> bool:
-    """The preprocessed batch from archscope's 8-bit frames equals the one lerobot-eval builds."""
+    """The preprocessed batch from xraybot's 8-bit frames equals the one lerobot-eval builds."""
     observation, task = station.observe(), station.info().task
     mine = {
         IMAGE_PREFIX + k: torch.from_numpy(v).permute(2, 0, 1)[None].float() / 255
@@ -72,7 +72,7 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=1, help="episodes per task, as lerobot-eval's n_episodes")
     parser.add_argument("--seed", type=int, default=1000)
     parser.add_argument("--rename", nargs="*", default=[], metavar="SIM=POLICY")
-    parser.add_argument("--skip-eval", action="store_true", help="only run archscope")
+    parser.add_argument("--skip-eval", action="store_true", help="only run xraybot")
     args = parser.parse_args()
     rename = dict(pair.split("=", 1) for pair in args.rename)
 
@@ -113,7 +113,7 @@ def main() -> None:
                 flush=True,
             )
         station.close()
-    print(f"archscope: {solved}/{total} solved")
+    print(f"xraybot: {solved}/{total} solved")
     if not args.skip_eval:
         theirs, episodes = lerobot_eval(args, rename)
         print(f"lerobot-eval: {theirs}/{episodes} solved")

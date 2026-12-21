@@ -1,4 +1,4 @@
-"""Assemble the Space's files in dist/space: this folder, the archscope package and the Ora adapter.
+"""Assemble the Space's files in dist/space: this folder, the xraybot package and the Ora adapter.
 
 python space/build.py            # then upload dist/space, or run it: cd dist/space && python app.py
 """
@@ -15,7 +15,7 @@ def main() -> None:
         shutil.rmtree(OUT)
     ignore = shutil.ignore_patterns("__pycache__", "build.py")
     shutil.copytree(ROOT / "space", OUT, ignore=ignore)
-    shutil.copytree(ROOT / "archscope", OUT / "archscope", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "xraybot", OUT / "xraybot", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(ROOT / "examples" / "ora_yam" / "policy.py", OUT / "ora_policy.py")
     shutil.copy(ROOT / "LICENSE", OUT / "LICENSE")
     print(f"wrote {OUT}")

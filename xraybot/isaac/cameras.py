@@ -1,4 +1,4 @@
-"""Depth and geometry from Isaac Sim cameras (``isaacsim.sensors.camera.Camera``), in archscope's conventions."""
+"""Depth and geometry from Isaac Sim cameras (``isaacsim.sensors.camera.Camera``), in xraybot's conventions."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from archscope.robot.types import CameraGeometry
+from xraybot.robot.types import CameraGeometry
 
 # USD cameras look down -Z with +Y up; OpenCV cameras look down +Z with +Y down. Same +X.
 USD_TO_OPENCV = np.diag([1.0, -1.0, -1.0])

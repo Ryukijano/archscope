@@ -1,4 +1,4 @@
-"""Any LeRobot policy checkpoint, by Hub id or local path, as an archscope policy.
+"""Any LeRobot policy checkpoint, by Hub id or local path, as an xraybot policy.
 
 The checkpoint and its processors load the way ``lerobot-eval`` loads them. One turn is one refill of the policy's
 action queue: ``select_action`` is called ``n_action_steps`` times on one observation, so the chunk is exactly what
@@ -6,7 +6,7 @@ action queue: ``select_action`` is called ``n_action_steps`` times on one observ
 and keep a plain action queue (SmolVLA, pi0, pi0.5, ACT without temporal ensembling, and others); policies that
 need an observation history or ensemble every step are refused instead of being run differently.
 
-Run it with ``archscope lerobot policy lerobot/smolvla_libero --rename image=camera1 image2=camera2``.
+Run it with ``xraybot lerobot policy lerobot/smolvla_libero --rename image=camera1 image2=camera2``.
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from typing import Any
 
 import numpy as np
 
-from archscope.lerobot.embodiment import action_kind, state_kind
-from archscope.robot.interfaces import Policy
-from archscope.robot.types import Camera, PolicySpec, Turn
+from xraybot.lerobot.embodiment import action_kind, state_kind
+from xraybot.robot.interfaces import Policy
+from xraybot.robot.types import Camera, PolicySpec, Turn
 
 IMAGE_PREFIX = "observation.images."
 
@@ -131,9 +131,9 @@ class LeRobotPolicy(Policy):
 def _refusal(config: Any) -> str:
     """Why one-observation-per-chunk would not match ``lerobot-eval`` for this policy, or ''."""
     if int(getattr(config, "n_obs_steps", 1)) != 1:
-        return f"reads {config.n_obs_steps} past observations per action; archscope runs one observation per chunk"
+        return f"reads {config.n_obs_steps} past observations per action; xraybot runs one observation per chunk"
     if getattr(config, "temporal_ensemble_coeff", None) is not None:
-        return "ensembles a new chunk at every step (temporal_ensemble_coeff); archscope runs one chunk per turn"
+        return "ensembles a new chunk at every step (temporal_ensemble_coeff); xraybot runs one chunk per turn"
     rtc = getattr(config, "rtc_config", None)
     if rtc is not None and getattr(rtc, "enabled", False):
         return "uses real-time chunking, which select_action does not support"
@@ -143,9 +143,9 @@ def _refusal(config: Any) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from archscope.robot.policy_host import add_serve_options, serve_policy
+    from xraybot.robot.policy_host import add_serve_options, serve_policy
 
-    parser = argparse.ArgumentParser(prog="archscope lerobot policy", description="Serve a LeRobot policy.")
+    parser = argparse.ArgumentParser(prog="xraybot lerobot policy", description="Serve a LeRobot policy.")
     parser.add_argument("path", help="Hub id or local checkpoint, e.g. lerobot/smolvla_libero")
     parser.add_argument(
         "--rename", nargs="*", default=[], metavar="SIM=POLICY", help="camera names, e.g. image=camera1"

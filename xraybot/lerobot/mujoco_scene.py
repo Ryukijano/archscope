@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from archscope.robot.types import Body, CameraGeometry
+from xraybot.robot.types import Body, CameraGeometry
 
 UP = np.array([0.0, 0.0, 1.0])
 BACKGROUND = np.array([231, 226, 214], np.uint8)  # the page's viewport colour, where the camera sees no geometry

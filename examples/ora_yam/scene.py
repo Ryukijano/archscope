@@ -1,11 +1,11 @@
-"""Ora's bimanual YAM station in Isaac Sim, as an archscope scene.
+"""Ora's bimanual YAM station in Isaac Sim, as an xraybot scene.
 
 Imports abc_sim's own flattened bottles scene (two YAM arms, six bottles, bin)
 so geometry and joint names match the policy's kinematics model, then adds the
 three cameras Ora was trained on. Isaac renders and simulates; Ora's own
 MuJoCo + mink code (omni_yam.kinematics, in embodiment.py) owns the kinematics.
 
-    ISAAC_PYTHON -m archscope.isaac.server --scene examples/ora_yam/scene.py:build_scene [--seed 0]
+    ISAAC_PYTHON -m xraybot.isaac.server --scene examples/ora_yam/scene.py:build_scene [--seed 0]
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from archscope.robot.types import Camera, StationInfo
+from xraybot.robot.types import Camera, StationInfo
 
 sys.path.insert(0, str(Path(__file__).parent))
 from conventions import (
@@ -336,7 +336,7 @@ def build(seed: int = 0):
 
 
 class Scene:
-    """What archscope.isaac.server needs: the world, the robot, and how to describe the scene."""
+    """What xraybot.isaac.server needs: the world, the robot, and how to describe the scene."""
 
     control_dt, physics_dt, view_camera = CONTROL_DT, PHYSICS_DT, VIEW_CAMERA
 

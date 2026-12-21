@@ -10,8 +10,8 @@ import argparse
 import numpy as np
 from embodiment import YamBimanual
 
-from archscope.robot.station import RemoteStation
-from archscope.robot.types import StationInfo
+from xraybot.robot.station import RemoteStation
+from xraybot.robot.types import StationInfo
 
 SETTLE_S = 0.5
 

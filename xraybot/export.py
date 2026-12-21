@@ -39,10 +39,10 @@ body {{ padding-top: 12px; }}
     <div id="inspector"><span class="hint">Select a stage or a layer to look inside it.</span></div>
   </div>
 </section>
-<script type="application/json" id="archscope-data">{data}</script>
+<script type="application/json" id="xraybot-data">{data}</script>
 <script type="module">
 {modules}
-const data = JSON.parse(document.getElementById("archscope-data").textContent);
+const data = JSON.parse(document.getElementById("xraybot-data").textContent);
 const view = await createArchitecture({{
   graph: async () => data.graph,
   activations: async (seq) => {{
@@ -76,7 +76,7 @@ def standalone_html(
         else "Structure only: no forward pass was recorded."
     )
     return TEMPLATE.format(
-        title=html.escape(f"{graph['name']} · archscope"),
+        title=html.escape(f"{graph['name']} · xraybot"),
         style=(STATIC / "style.css").read_text(),
         hint=hint,
         data=json.dumps(data, separators=(",", ":")).replace("</", "<\\/"),

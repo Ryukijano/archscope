@@ -3,18 +3,18 @@
 import { $, esc, getJSON, postJSON } from "./api.js";
 
 const ROLES = {
-  station: { title: "Station", placeholder: "tcp://HOST:8796", note: "the simulator or robot, served by archscope.isaac.server or your own station" },
-  policy: { title: "Policy", placeholder: "tcp://HOST:8797", note: "the model, served by archscope policy" },
+  station: { title: "Station", placeholder: "tcp://HOST:8796", note: "the simulator or robot, served by xraybot.isaac.server or your own station" },
+  policy: { title: "Policy", placeholder: "tcp://HOST:8797", note: "the model, served by xraybot policy" },
   stream: { title: "Stream", placeholder: "http://{host}:8211/", note: "the simulator's interactive stream page; {host} is the name you used to open this page. It has no key: the stream has no authentication of its own" },
 };
 const KEY_SOURCES = [
   ["default", "default key of the machine running the app", ""],
-  ["entered", "paste a key", "asc_…"],
+  ["entered", "paste a key", "xrb_…"],
   ["env", "environment variable", "NAME"],
   ["file", "key file", "/path/to/key"],
   ["saved", "saved key", "name"],
 ];
-const APP_KEY = "archscope-app-key";
+const APP_KEY = "xraybot-app-key";
 
 function keyFields(role, current) {
   if (role === "stream") return "";
@@ -76,11 +76,11 @@ export async function createConnections() {
   };
 
   async function send(url, payload) {
-    const headers = sessionStorage.getItem(APP_KEY) ? { "X-Archscope-Key": sessionStorage.getItem(APP_KEY) } : {};
+    const headers = sessionStorage.getItem(APP_KEY) ? { "X-Xraybot-Key": sessionStorage.getItem(APP_KEY) } : {};
     try { return await postJSON(url, payload, headers); } catch (error) {
       if (error.status !== 403) throw error;
       $("unlock").hidden = false;
-      throw new Error("This page is open from another machine. Enter the app's key above (run `archscope key app` where the app runs).");
+      throw new Error("This page is open from another machine. Enter the app's key above (run `xraybot key app` where the app runs).");
     }
   }
 

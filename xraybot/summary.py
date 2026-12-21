@@ -6,7 +6,7 @@ or allocated: only ``config.json`` is fetched.
 
 from __future__ import annotations
 
-from archscope.tree import build_tree
+from xraybot.tree import build_tree
 
 
 def build_meta(model_id: str, trust_remote_code: bool = False):
@@ -97,5 +97,5 @@ def summarize(tree: dict, depth: int = 3) -> str:
 
 
 def summary(model, depth: int = 3) -> str:
-    """For a module you already have: ``print(archscope.summary(model))``."""
+    """For a module you already have: ``print(xraybot.summary(model))``."""
     return summarize(build_tree(model), depth)

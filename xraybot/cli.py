@@ -1,16 +1,16 @@
-"""archscope command line; the one place where stations, robot adapters, policies and the web app are wired together.
+"""xraybot command line; the one place where stations, robot adapters, policies and the web app are wired together.
 
-archscope summary Qwen/Qwen3.5-9B            # the model as a folded table, no weights downloaded
-archscope view Qwen/Qwen3.5-9B               # the same, as a web page
-archscope demo                               # ACT driving LeRobot's ALOHA simulator, on a CPU
-archscope demo libero                        # SmolVLA in LIBERO, on a GPU
-archscope lerobot station libero --task libero_object     # serve a LeRobot simulator
-archscope lerobot policy lerobot/smolvla_libero --rename image=camera1 image2=camera2
-archscope policy my_policy.py:MyPolicy       # serve any other policy (often from its own Python environment)
-archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797
-archscope connectors check                   # test every link in the connector file
-archscope key show                           # this user's link key, for the other end of a link
-archscope key app                            # the key another machine needs to change the app's connections
+xraybot summary Qwen/Qwen3.5-9B            # the model as a folded table, no weights downloaded
+xraybot view Qwen/Qwen3.5-9B               # the same, as a web page
+xraybot demo                               # ACT driving LeRobot's ALOHA simulator, on a CPU
+xraybot demo libero                        # SmolVLA in LIBERO, on a GPU
+xraybot lerobot station libero --task libero_object     # serve a LeRobot simulator
+xraybot lerobot policy lerobot/smolvla_libero --rename image=camera1 image2=camera2
+xraybot policy my_policy.py:MyPolicy       # serve any other policy (often from its own Python environment)
+xraybot serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797
+xraybot connectors check                   # test every link in the connector file
+xraybot key show                           # this user's link key, for the other end of a link
+xraybot key app                            # the key another machine needs to change the app's connections
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _web_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="archscope", description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(prog="xraybot", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
 
     p = commands.add_parser("summary", help="print a model's structure with repeated layers folded")
@@ -61,7 +61,7 @@ def _parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser(
         "demo",
-        help="a LeRobot checkpoint driving a LeRobot simulator, in this process (pip install archscope[lerobot])",
+        help="a LeRobot checkpoint driving a LeRobot simulator, in this process (pip install xraybot[lerobot])",
     )
     p.add_argument("preset", nargs="?", default="aloha", choices=sorted(DEMOS), help="which pairing; default aloha")
     p.add_argument("--policy", help="override: Hub id or path of a LeRobot checkpoint")
@@ -81,7 +81,7 @@ def _parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("lerobot", help="serve a LeRobot simulator or policy checkpoint (needs lerobot)")
     p.add_argument("part", choices=["station", "policy"])
-    p.add_argument("rest", nargs=argparse.REMAINDER, help="see archscope lerobot station|policy --help")
+    p.add_argument("rest", nargs=argparse.REMAINDER, help="see xraybot lerobot station|policy --help")
 
     p = commands.add_parser("serve", help="the app, linked to a station, a policy and a stream by connectors")
     _connectors_option(p)
@@ -108,7 +108,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _connectors_option(parser: argparse.ArgumentParser) -> None:
-    from archscope.connectors import config_dir
+    from xraybot.connectors import config_dir
 
     parser.add_argument(
         "--connectors",
@@ -119,7 +119,7 @@ def _connectors_option(parser: argparse.ArgumentParser) -> None:
 
 
 def _summary(args: argparse.Namespace) -> None:
-    from archscope.summary import build_meta, summary
+    from xraybot.summary import build_meta, summary
 
     try:
         model = build_meta(args.model, args.trust_remote_code)
@@ -127,46 +127,46 @@ def _summary(args: argparse.Namespace) -> None:
         sys.exit(f"could not build {args.model}: {str(exc).strip().splitlines()[0]}")
     print(summary(model, args.depth))
     if args.html:
-        from archscope.export import standalone_html
-        from archscope.graph import graph_payload
-        from archscope.tree import build_tree
+        from xraybot.export import standalone_html
+        from xraybot.graph import graph_payload
+        from xraybot.tree import build_tree
 
         args.html.write_text(standalone_html(graph_payload(args.model, build_tree(model))))
         print(f"wrote {args.html}")
 
 
 def _view(args: argparse.Namespace) -> None:
-    from archscope.graph import graph_payload
-    from archscope.summary import build_meta
-    from archscope.tree import build_tree
-    from archscope.web.app import App
-    from archscope.web.server import serve
+    from xraybot.graph import graph_payload
+    from xraybot.summary import build_meta
+    from xraybot.tree import build_tree
+    from xraybot.web.app import App
+    from xraybot.web.server import serve
 
     graph = graph_payload(args.model, build_tree(build_meta(args.model, args.trust_remote_code)))
     serve(App(graph=graph, runs=args.runs), args.host, args.port, args.open)
 
 
 def _app(app_parts: dict, links, args: argparse.Namespace) -> None:
-    from archscope.connectors import app_key
-    from archscope.web.app import App
-    from archscope.web.server import serve
+    from xraybot.connectors import app_key
+    from xraybot.web.app import App
+    from xraybot.web.server import serve
 
     app = App(runs=args.runs, **app_parts)
     links.open_all(app)
     for state in links.status():
         if state["state"] != "not set":
             key = f" key {state['key']} ({state['fingerprint']})" if state["fingerprint"] else ""
-            print(f"[archscope] {state['role']}: {state['state']} {state['address']}{key} {state['detail']}".rstrip())
+            print(f"[xraybot] {state['role']}: {state['state']} {state['address']}{key} {state['detail']}".rstrip())
     serve(app, args.host, args.port, args.open, links=links, app_key=app_key)
 
 
 def _serve(args: argparse.Namespace) -> None:
-    from archscope import connectors
-    from archscope.connectors import Connector, ConnectorError, Role
-    from archscope.robot.policy_host import PolicyHost
-    from archscope.rpc import load_object
-    from archscope.web.app import ConnectedPolicy
-    from archscope.web.links import Links
+    from xraybot import connectors
+    from xraybot.connectors import Connector, ConnectorError, Role
+    from xraybot.robot.policy_host import PolicyHost
+    from xraybot.rpc import load_object
+    from xraybot.web.app import ConnectedPolicy
+    from xraybot.web.links import Links
 
     try:
         found = connectors.load(args.connectors) if args.connectors.exists() else {}
@@ -193,9 +193,9 @@ def _serve(args: argparse.Namespace) -> None:
 
 
 def _connectors_check(args: argparse.Namespace) -> None:
-    from archscope import connectors
-    from archscope.connectors import ConnectorError
-    from archscope.web.links import OK_STATES, Links
+    from xraybot import connectors
+    from xraybot.connectors import ConnectorError
+    from xraybot.web.links import OK_STATES, Links
 
     try:
         found = connectors.load(args.connectors)
@@ -212,12 +212,12 @@ def _connectors_check(args: argparse.Namespace) -> None:
 
 
 def _key(args: argparse.Namespace) -> None:
-    from archscope.connectors import ConnectorError, KeyRef, fingerprint, new_key
+    from xraybot.connectors import ConnectorError, KeyRef, fingerprint, new_key
 
     if args.action == "new":
         if args.file.exists():
             sys.exit(f"{args.file} exists; choose another name")
-        from archscope.connectors import write_private
+        from xraybot.connectors import write_private
 
         key = new_key()
         write_private(args.file, (key + "\n").encode())
@@ -226,7 +226,7 @@ def _key(args: argparse.Namespace) -> None:
         )
         return
     if args.action == "app":
-        from archscope.connectors import app_key
+        from xraybot.connectors import app_key
 
         print(app_key().decode())
         return
@@ -239,27 +239,27 @@ def _key(args: argparse.Namespace) -> None:
 
 
 def _demo(args: argparse.Namespace) -> None:
-    from archscope.lerobot import choose_mujoco_renderer, lerobot_missing
+    from xraybot.lerobot import choose_mujoco_renderer, lerobot_missing
 
     if lerobot_missing():
-        sys.exit(f"archscope demo runs a LeRobot checkpoint. {lerobot_missing()}")
+        sys.exit(f"xraybot demo runs a LeRobot checkpoint. {lerobot_missing()}")
     choose_mujoco_renderer()
     import torch
 
-    from archscope.connectors import Role
-    from archscope.lerobot.embodiment import LeRobotRobot
-    from archscope.lerobot.policy import LeRobotPolicy
-    from archscope.lerobot.station import LeRobotStation
-    from archscope.robot.policy_host import PolicyHost
-    from archscope.robot.station import OneThreadStation
-    from archscope.web.app import ConnectedPolicy, ConnectedRobot
-    from archscope.web.links import Links
+    from xraybot.connectors import Role
+    from xraybot.lerobot.embodiment import LeRobotRobot
+    from xraybot.lerobot.policy import LeRobotPolicy
+    from xraybot.lerobot.station import LeRobotStation
+    from xraybot.robot.policy_host import PolicyHost
+    from xraybot.robot.station import OneThreadStation
+    from xraybot.web.app import ConnectedPolicy, ConnectedRobot
+    from xraybot.web.links import Links
 
     demo = DEMOS[args.preset]
     path, env, task = args.policy or demo.policy, args.env or demo.env, args.task or demo.task
     rename = dict(pair.split("=", 1) for pair in args.rename) if args.rename is not None else dict(demo.rename)
     device = args.device or (None if torch.cuda.is_available() else "cpu")
-    print(f"[archscope] loading {path} and the {env} simulator ({task}, task {args.task_id})", flush=True)
+    print(f"[xraybot] loading {path} and the {env} simulator ({task}, task {args.task_id})", flush=True)
     station = OneThreadStation(lambda: LeRobotStation(env, task=task, task_id=args.task_id))
     host = PolicyHost(LeRobotPolicy(path, rename=rename, device=device))
     info = station.info()
@@ -282,24 +282,24 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "view":
         _view(args)
     elif args.command == "policy":
-        from archscope.robot.policy_host import main as serve_policy
+        from xraybot.robot.policy_host import main as serve_policy
 
         forwarded = [args.spec, "--port", str(args.port), "--host", args.host, "--key", args.key]
         serve_policy(forwarded + (["--no-warmup"] if args.no_warmup else []))
     elif args.command == "demo":
         _demo(args)
     elif args.command == "lerobot":
-        from archscope.lerobot import choose_mujoco_renderer, lerobot_missing
+        from xraybot.lerobot import choose_mujoco_renderer, lerobot_missing
 
         if lerobot_missing() and not {"-h", "--help"} & set(args.rest):
             sys.exit(lerobot_missing())
         choose_mujoco_renderer()
         if args.part == "station":
-            from archscope.lerobot.station import main as serve_station
+            from xraybot.lerobot.station import main as serve_station
 
             serve_station(args.rest)
         else:
-            from archscope.lerobot.policy import main as serve_lerobot_policy
+            from xraybot.lerobot.policy import main as serve_lerobot_policy
 
             serve_lerobot_policy(args.rest)
     elif args.command == "serve":

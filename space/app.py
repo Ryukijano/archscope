@@ -1,4 +1,4 @@
-"""archscope on Hugging Face ZeroGPU: watch a robot policy decide, layer by layer, and read any model's architecture.
+"""xraybot on Hugging Face ZeroGPU: watch a robot policy decide, layer by layer, and read any model's architecture.
 
 The policy here is the Ora adapter from examples/ora_yam; a ZeroGPU Space holds one large model.
 """
@@ -18,12 +18,12 @@ from ora_policy import CAMERA_KEYS
 from ora_policy import OraPolicy as ExamplePolicy
 from PIL import Image, ImageDraw
 
-from archscope.export import standalone_html
-from archscope.graph import graph_payload
-from archscope.record import Recorder
-from archscope.robot.types import Turn
-from archscope.summary import build_meta, summarize
-from archscope.tree import build_tree
+from xraybot.export import standalone_html
+from xraybot.graph import graph_payload
+from xraybot.record import Recorder
+from xraybot.robot.types import Turn
+from xraybot.summary import build_meta, summarize
+from xraybot.tree import build_tree
 
 EXAMPLES = Path(__file__).parent / "examples"
 HOME_STATE = np.asarray(json.loads((EXAMPLES / "home_state.json").read_text())["state"], np.float32)
@@ -138,14 +138,14 @@ def example(prefix: str) -> list[str]:
     return [str(EXAMPLES / f"{prefix}_{key}.jpg") for key in CAMERA_KEYS]
 
 
-with gr.Blocks(title="archscope") as demo:
+with gr.Blocks(title="xraybot") as demo:
     gr.Markdown(
-        "# archscope\n"
-        "See inside a robot policy while it decides. The local app runs any PyTorch policy that has an archscope "
+        "# xraybot\n"
+        "See inside a robot policy while it decides. The local app runs any PyTorch policy that has an xraybot "
         "adapter; this Space runs one example, [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16), a 9.4B "
         "vision-language-action model. It reads three camera frames, the robot's pose and a task, then either writes "
         "a plan or emits five action tokens that move two arms. Below, every module is coloured by how "
-        "strongly it responded. [Code and local app](https://github.com/Ryukijano/archscope)."
+        "strongly it responded. [Code and local app](https://github.com/Ryukijano/xraybot)."
     )
     with gr.Tab(f"Example policy ({POLICY_NAME})"):
         with gr.Row():

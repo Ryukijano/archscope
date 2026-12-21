@@ -140,7 +140,7 @@ label.hint { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .link .result { min-height: 1.2em; word-break: break-word; }
 .state { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--line); }
 .state.s-connected, .state.s-set, .state.s-in-process { background: #dfe9d8; color: var(--done); }
-.state.s-wrong-key, .state.s-unreachable, .state.s-not-archscope, .state.s-error { background: #f3d9cf; color: var(--arm1); }
+.state.s-wrong-key, .state.s-unreachable, .state.s-not-xraybot, .state.s-error { background: #f3d9cf; color: var(--arm1); }
 .unlock { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 6px 0; }
 svg.tracks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 .sub-h { font: 600 13px var(--serif); margin: 10px 0 4px; display: flex; gap: 8px; align-items: baseline; }

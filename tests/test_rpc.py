@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from archscope import connectors, rpc
+from xraybot import connectors, rpc
 
 
 @dataclass
@@ -83,13 +83,13 @@ class RpcTest(unittest.TestCase):
 
     def test_a_wrong_key_is_refused_by_name(self):
         with self.assertRaises(rpc.UnauthorizedError):
-            rpc.Proxy(("127.0.0.1", self.port), "echo", secret=b"asc_not-the-key").call("echo")
+            rpc.Proxy(("127.0.0.1", self.port), "echo", secret=b"xrb_not-the-key").call("echo")
 
     def test_the_key_never_crosses_the_wire_and_the_server_proves_it_holds_it(self):
         key = connectors.default_key()
         with socket.create_connection(("127.0.0.1", self.port)) as sock:
             hello = rpc.receive(sock)
-            self.assertEqual(hello["archscope_rpc"], rpc.PROTOCOL)
+            self.assertEqual(hello["xraybot_rpc"], rpc.PROTOCOL)
             mine = "ab" * 16
             answer = {"mac": rpc._mac(key, "client", hello["nonce"], mine), "nonce": mine}
             self.assertNotIn(key.decode(), str(answer))
@@ -113,7 +113,7 @@ class RpcTest(unittest.TestCase):
         def greet_and_accept():
             conn, _ = impostor.accept()
             with conn:
-                rpc.send(conn, {"archscope_rpc": rpc.PROTOCOL, "nonce": "ef" * 16})
+                rpc.send(conn, {"xraybot_rpc": rpc.PROTOCOL, "nonce": "ef" * 16})
                 rpc.receive(conn)
                 rpc.send(conn, {"ok": True, "mac": "00" * 32})
                 conn.recv(1)
@@ -127,7 +127,7 @@ class RpcTest(unittest.TestCase):
         self.addCleanup(silent.close)
         old, rpc.HANDSHAKE_TIMEOUT_S = rpc.HANDSHAKE_TIMEOUT_S, 0.2
         self.addCleanup(setattr, rpc, "HANDSHAKE_TIMEOUT_S", old)
-        with self.assertRaisesRegex(rpc.ProtocolError, "before 0.2"):
+        with self.assertRaisesRegex(rpc.ProtocolError, "not an xraybot server"):
             rpc.Proxy(silent.getsockname(), "x").call("echo")
 
     def test_an_oversized_first_frame_is_refused_before_it_is_read(self):

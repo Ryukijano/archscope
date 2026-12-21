@@ -10,14 +10,14 @@ from pathlib import Path
 
 import numpy as np
 
-from archscope import connectors, rpc
-from archscope.robot.interfaces import STATION_METHODS, Policy, check_compatible
-from archscope.robot.loop import Driver, save
-from archscope.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
-from archscope.robot.station import RemoteStation
-from archscope.robot.types import CameraGeometry, Observation, Tracks, Turn, from_wire
 from tests.fake_policies import Wave
 from tests.fake_station import CAMERA, OBJECTS, FakeStation, PlanarArms
+from xraybot import connectors, rpc
+from xraybot.robot.interfaces import STATION_METHODS, Policy, check_compatible
+from xraybot.robot.loop import Driver, save
+from xraybot.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
+from xraybot.robot.station import RemoteStation
+from xraybot.robot.types import CameraGeometry, Observation, Tracks, Turn, from_wire
 
 
 class GeometryTest(unittest.TestCase):

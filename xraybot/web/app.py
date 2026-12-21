@@ -9,11 +9,11 @@ from typing import Any
 
 import numpy as np
 
-from archscope.robot.interfaces import Embodiment, PolicyService, Station, check_compatible
-from archscope.robot.loop import Driver, save
-from archscope.robot.types import PolicySpec
-from archscope.web.episode import Episode
-from archscope.web.errors import BadRequestError, ConflictError
+from xraybot.robot.interfaces import Embodiment, PolicyService, Station, check_compatible
+from xraybot.robot.loop import Driver, save
+from xraybot.robot.types import PolicySpec
+from xraybot.web.episode import Episode
+from xraybot.web.errors import BadRequestError, ConflictError
 
 SIM_STEP_LIMITS = (0.03, 5.0)
 JOG_LIMIT_M = 0.1
@@ -183,7 +183,7 @@ class App:
         return self._require_robot().station.view(80)
 
     def view_geometry(self) -> dict[str, Any] | None:
-        from archscope.robot.loop import geometry_json
+        from xraybot.robot.loop import geometry_json
 
         geometry = self._require_robot().station.view_geometry()
         return None if geometry is None else geometry_json(geometry)

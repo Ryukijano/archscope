@@ -1,6 +1,6 @@
 """Test fixture: a station and robot that need only numpy and Pillow, two planar three-joint arms over a table
 drawn top-down, so the app's tests can drive a whole episode without a simulator. A closed gripper within 4 cm of a
-block carries it. It is not shipped with archscope.
+block carries it. It is not shipped with xraybot.
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw
 
-from archscope.robot.interfaces import Embodiment, Station
-from archscope.robot.types import ArmPose, Body, Camera, CameraGeometry, Observation, RobotState, StationInfo
+from xraybot.robot.interfaces import Embodiment, Station
+from xraybot.robot.types import ArmPose, Body, Camera, CameraGeometry, Observation, RobotState, StationInfo
 
 LINKS = (0.22, 0.18, 0.08)
 BASES = {"left": (0.0, 0.25), "right": (0.0, -0.25)}
@@ -71,7 +71,7 @@ class FakeStation(Station):
             cameras=(CAMERA,),
             dof_names=tuple(f"{a}_{j}" for a in BASES for j in ("shoulder", "elbow", "wrist", "gripper")),
             control_dt=self.control_dt,
-            simulator="archscope fake station (numpy, no physics)",
+            simulator="xraybot fake station (numpy, no physics)",
             task="blocks",
             suggested_prompt="push the red block to the right",
             embodiment="tests.fake_station:PlanarArms",

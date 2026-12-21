@@ -13,18 +13,18 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from archscope import connectors, rpc
-from archscope.connectors import Connector, ConnectorError, KeyRef, SavedKeys
-from archscope.robot.policy_host import POLICY_METHODS, PolicyHost
-from archscope.web import server
-from archscope.web.app import App
-from archscope.web.links import Links
+from xraybot import connectors, rpc
+from xraybot.connectors import Connector, ConnectorError, KeyRef, SavedKeys
+from xraybot.robot.policy_host import POLICY_METHODS, PolicyHost
+from xraybot.web import server
+from xraybot.web.app import App
+from xraybot.web.links import Links
 
 SPEC = Path(__file__).resolve().parents[1] / "docs" / "connectors.md"
 
 
 class Isolated(unittest.TestCase):
-    """Each test gets its own config folder, so no test reads or writes the real ~/.config/archscope."""
+    """Each test gets its own config folder, so no test reads or writes the real ~/.config/xraybot."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -46,13 +46,13 @@ class SpecTest(Isolated):
 
     def test_unknown_versions_and_fields_are_refused_with_the_reason(self):
         for data, reason in [
-            ({"archscope_connectors": 2}, "must be 1"),
-            ({"archscope_connectors": 1, "robot": {}}, "unknown fields"),
-            ({"archscope_connectors": 1, "policy": {"address": "tcp://a:1", "token": "x"}}, "unknown fields"),
-            ({"archscope_connectors": 1, "policy": {"address": "http://a:1"}}, "tcp://HOST:PORT"),
-            ({"archscope_connectors": 1, "policy": {"address": "tcp://a"}}, "tcp://HOST:PORT"),
-            ({"archscope_connectors": 1, "stream": {"address": "http://{host}:8211/", "key": "default"}}, "no key"),
-            ({"archscope_connectors": 1, "policy": {"address": "tcp://a:1", "key": "asc_abc"}}, "key must be"),
+            ({"xraybot_connectors": 2}, "must be 1"),
+            ({"xraybot_connectors": 1, "robot": {}}, "unknown fields"),
+            ({"xraybot_connectors": 1, "policy": {"address": "tcp://a:1", "token": "x"}}, "unknown fields"),
+            ({"xraybot_connectors": 1, "policy": {"address": "http://a:1"}}, "tcp://HOST:PORT"),
+            ({"xraybot_connectors": 1, "policy": {"address": "tcp://a"}}, "tcp://HOST:PORT"),
+            ({"xraybot_connectors": 1, "stream": {"address": "http://{host}:8211/", "key": "default"}}, "no key"),
+            ({"xraybot_connectors": 1, "policy": {"address": "tcp://a:1", "key": "xrb_abc"}}, "key must be"),
         ]:
             with self.subTest(data=data), self.assertRaisesRegex(ConnectorError, reason):
                 connectors.parse(data)
@@ -63,7 +63,7 @@ class SpecTest(Isolated):
 
     def test_new_keys_are_prefixed_and_distinct(self):
         a, b = connectors.new_key(), connectors.new_key()
-        self.assertRegex(a, r"^asc_[A-Za-z0-9_-]{43}$")
+        self.assertRegex(a, r"^xrb_[A-Za-z0-9_-]{43}$")
         self.assertNotEqual(a, b)
         self.assertNotEqual(connectors.fingerprint(a.encode()), connectors.fingerprint(b.encode()))
 
@@ -75,22 +75,13 @@ class SpecTest(Isolated):
             for ref in ("env:LAB_KEY", f"file:{self.dir / 'k'}", "saved:lab"):
                 self.assertEqual(KeyRef.parse(ref).resolve(), key.encode(), ref)
         with self.assertRaisesRegex(ConnectorError, "not set"):
-            KeyRef.parse("env:ARCHSCOPE_UNSET_FOR_TEST").resolve()
+            KeyRef.parse("env:XRAYBOT_UNSET_FOR_TEST").resolve()
 
     def test_key_files_are_private(self):
         connectors.default_key()
         SavedKeys().save("lab", connectors.new_key())
         for path in (connectors.default_key_file(), SavedKeys().path):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path)
-
-    def test_a_raw_key_file_from_0_1_reads_as_hex_everywhere(self):
-        raw = bytes(range(32))
-        path = self.dir / "archscope" / "rpc.key"
-        path.parent.mkdir()
-        path.write_bytes(raw)
-        self.assertEqual(connectors.default_key(), raw.hex().encode())
-        with mock.patch.dict(os.environ, {"PASTED": raw.hex()}):
-            self.assertEqual(KeyRef.parse("env:PASTED").resolve(), connectors.default_key())
 
     def test_the_app_key_is_not_the_link_key(self):
         self.assertNotEqual(connectors.app_key(), connectors.default_key())
@@ -151,19 +142,10 @@ class ConnectionsApiTest(Isolated):
             self.assertNotIn(self.key, json.dumps(self.call(path)[1]), path)
         self.assertNotIn(self.key, self.file.read_text())
 
-    def test_a_server_on_a_0_1_key_accepts_its_key_pasted_as_printed(self):
-        path = self.dir / "old.key"
-        path.write_bytes(bytes(range(32)))
-        printed = KeyRef.parse(f"file:{path}").resolve().decode()  # what `archscope key show file:...` prints
-        port = serve_policy(printed.encode())
-        address = f"tcp://127.0.0.1:{port}"
-        _, result = self.call("/api/connectors/test", {"role": "policy", "address": address, "entered_key": printed})
-        self.assertEqual(result["state"], "connected")
-
     def test_a_wrong_pasted_key_changes_nothing(self):
         address = f"tcp://127.0.0.1:{self.policy_port}"
         self.call("/api/connectors", {"role": "policy", "address": address, "entered_key": self.key})
-        status, _ = self.call("/api/connectors", {"role": "policy", "address": address, "entered_key": "asc_wrong"})
+        status, _ = self.call("/api/connectors", {"role": "policy", "address": address, "entered_key": "xrb_wrong"})
         self.assertEqual(status, 409)
         self.assertEqual(SavedKeys().get("policy"), self.key.encode())  # the good key is still saved
         _, links = self.call("/api/connectors")
@@ -202,7 +184,7 @@ class ConnectionsApiTest(Isolated):
             None,
             connectors.parse(
                 {
-                    "archscope_connectors": 1,
+                    "xraybot_connectors": 1,
                     "policy": {"address": address, "key": "saved:lab"},
                     "stream": {"address": "http://{host}:8211/"},
                 }

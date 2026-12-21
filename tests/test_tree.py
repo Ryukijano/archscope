@@ -3,7 +3,7 @@ import unittest
 import torch
 from torch import nn
 
-from archscope import Recorder, build_tree, short_class
+from xraybot import Recorder, build_tree, short_class
 
 
 class Mix(nn.Module):

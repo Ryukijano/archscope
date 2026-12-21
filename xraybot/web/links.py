@@ -7,13 +7,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from archscope import connectors
-from archscope.connectors import Connector, ConnectorError, KeyRef, Role, SavedKeys, fingerprint
-from archscope.robot.policy_host import RemotePolicy
-from archscope.robot.station import RemoteStation
-from archscope.rpc import ProtocolError, UnauthorizedError, load_object
-from archscope.web.app import App, ConnectedPolicy, ConnectedRobot
-from archscope.web.errors import BadRequestError, ConflictError
+from xraybot import connectors
+from xraybot.connectors import Connector, ConnectorError, KeyRef, Role, SavedKeys, fingerprint
+from xraybot.robot.policy_host import RemotePolicy
+from xraybot.robot.station import RemoteStation
+from xraybot.rpc import ProtocolError, UnauthorizedError, load_object
+from xraybot.web.app import App, ConnectedPolicy, ConnectedRobot
+from xraybot.web.errors import BadRequestError, ConflictError
 
 
 @dataclasses.dataclass
@@ -24,7 +24,7 @@ class LinkState:
     address: str = ""
     key: str = ""
     fingerprint: str = ""
-    state: str = "not set"  # connected | set | not set | in process | unreachable | wrong key | not archscope | error
+    state: str = "not set"  # connected | set | not set | in process | unreachable | wrong key | not xraybot | error
     detail: str = ""
 
 
@@ -36,7 +36,7 @@ def _classify(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, UnauthorizedError):
         return "wrong key", f"{exc}; both ends must use the same key"
     if isinstance(exc, ProtocolError):
-        return "not archscope", str(exc)
+        return "not xraybot", str(exc)
     if isinstance(exc, ConnectorError):
         return "error", str(exc)
     if isinstance(exc, OSError):

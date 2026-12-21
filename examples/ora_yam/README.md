@@ -4,7 +4,7 @@
 
 | File | What it is |
 |---|---|
-| `policy.py` | Ora as an archscope `Policy`. It uses Ora's input format, its turn protocol (text, five action tokens, or done) and its action decoder, in PyTorch. |
+| `policy.py` | Ora as an xraybot `Policy`. It uses Ora's input format, its turn protocol (text, five action tokens, or done) and its action decoder, in PyTorch. |
 | `embodiment.py` | The YAM robot adapter. Ora's `omni_yam.kinematics` turns the 20-number gripper state and action into 14 joint targets. |
 | `scene.py`, `conventions.py` | The Isaac scene, imported from abc_sim's MJCF. Physics drives, gravity compensation and camera lenses all match MuJoCo. |
 | `export_seed.py` | Exports one abc_sim reset (scene, cameras, object poses, home pose) for Isaac to load. |

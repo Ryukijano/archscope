@@ -3,7 +3,7 @@
 Physics advances only in ``play`` and ``step`` (or while free-run is on). Between
 joint knots the target is interpolated linearly at every physics step.
 
-    ISAAC_PYTHON -m archscope.isaac.server --scene path/to/scene.py:build_scene --port 8796 \\
+    ISAAC_PYTHON -m xraybot.isaac.server --scene path/to/scene.py:build_scene --port 8796 \\
         [--host ADDRESS] [--key REF] [--stream SIGNAL:MEDIA --public-ip ADDRESS] [scene arguments...]
 
 ``build_scene(args)`` is called after Kit starts. It returns an object with
@@ -24,9 +24,9 @@ from typing import Any
 
 import numpy as np
 
-from archscope.isaac.cameras import DepthReader, geometry
-from archscope.robot.interfaces import STATION_METHODS, Station
-from archscope.robot.types import Body, CameraGeometry, Observation, RobotState, StationInfo
+from xraybot.isaac.cameras import DepthReader, geometry
+from xraybot.robot.interfaces import STATION_METHODS, Station
+from xraybot.robot.types import Body, CameraGeometry, Observation, RobotState, StationInfo
 
 SETTLE_TOLERANCE_RAD = 0.002
 SETTLE_LIMIT_S = 3.0
@@ -34,7 +34,7 @@ VIEW_RESOLUTION = (960, 540)
 
 
 def _log(message: str) -> None:
-    print(f"[archscope isaac] {message}", flush=True)
+    print(f"[xraybot isaac] {message}", flush=True)
 
 
 DEPTH_WARMUP_RENDERS = 20
@@ -226,7 +226,7 @@ def _start_kit(stream: str | None, public_ip: str | None) -> Any:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Serve an Isaac Sim scene to the archscope app.")
+    parser = argparse.ArgumentParser(description="Serve an Isaac Sim scene to the xraybot app.")
     parser.add_argument("--scene", required=True, help="module:build_scene or path/to/scene.py:build_scene")
     parser.add_argument("--port", type=int, default=8796)
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 for every interface")
@@ -234,7 +234,7 @@ def main() -> None:
     parser.add_argument("--stream", metavar="SIGNAL:MEDIA", help="also start Kit's WebRTC livestream on these ports")
     parser.add_argument("--public-ip", help="the address browsers use to reach the livestream")
     args, scene_args = parser.parse_known_args()
-    from archscope.connectors import ConnectorError, KeyRef, fingerprint
+    from xraybot.connectors import ConnectorError, KeyRef, fingerprint
 
     try:
         secret = KeyRef.parse(args.key).resolve()
@@ -242,7 +242,7 @@ def main() -> None:
         parser.error(str(exc))
     kit = _start_kit(args.stream, args.public_ip)
     try:
-        from archscope.rpc import load_object, serve_polled
+        from xraybot.rpc import load_object, serve_polled
 
         station = IsaacStation(load_object(args.scene)(scene_args), streaming=bool(args.stream))
         station.reset()
