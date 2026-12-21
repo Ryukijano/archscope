@@ -17,6 +17,8 @@ from archscope.web.errors import BadRequestError, ConflictError
 
 SIM_STEP_LIMITS = (0.03, 5.0)
 JOG_LIMIT_M = 0.1
+JOG_CORRECTIONS = 3  # extra moves when the gripper stops short of the target
+JOG_TOLERANCE_M = 0.003
 SHUFFLE_SPACING_M = 0.10
 
 
@@ -110,7 +112,7 @@ class App:
                 if step.turn.activations is not None:
                     self.activations[step.seq] = step.turn.activations
                 publish(save(self.runs / episode_id, step, f"/runs/{episode_id}"))
-                if step.turn.kind == "done":
+                if step.turn.kind == "done" or step.ended:
                     return
 
         return self.episode.start(prompt, body)
@@ -136,11 +138,20 @@ class App:
             raise BadRequestError(f"unknown arm {arm!r}; arms: {list(robot.embodiment.arms)}")
         if grip is not None and not 0.0 <= grip <= 1.0:
             raise BadRequestError("grip must be between 0 (closed) and 1 (open)")
-        joints = robot.station.state().joints
-        knots = robot.embodiment.jog(
-            joints, arm, np.clip(np.asarray(delta, np.float64), -JOG_LIMIT_M, JOG_LIMIT_M), grip
-        )
-        robot.station.play(knots)
+        emb, station = robot.embodiment, robot.station
+        state = station.state()
+        move = np.clip(np.asarray(delta, np.float64), -JOG_LIMIT_M, JOG_LIMIT_M)
+        start = emb.poses(state.joints).get(arm)
+        state = station.play(emb.jog(state.joints, arm, move, grip))
+        # Closed loop: a controller that lags its commands falls short, so send what is left, a few times.
+        for _ in range(JOG_CORRECTIONS):
+            now = emb.poses(state.joints).get(arm)
+            if start is None or now is None or state.ended:
+                break
+            left = np.asarray(start.pos) + move - np.asarray(now.pos)
+            if np.abs(left).max() < JOG_TOLERANCE_M:
+                break
+            state = station.play(emb.jog(state.joints, arm, left, None))
         return self.robot_state()
 
     def set_free_run(self, on: bool) -> dict[str, Any]:

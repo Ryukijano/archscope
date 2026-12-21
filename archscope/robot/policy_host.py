@@ -10,6 +10,7 @@ import argparse
 import dataclasses
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -120,25 +121,42 @@ class RemotePolicy:
         )
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="archscope policy", description="Serve a policy to the archscope app.")
-    parser.add_argument(
-        "spec", help="module:Class or path/to/file.py:Class implementing archscope.robot.interfaces.Policy"
-    )
+def serve(make: Callable[[], Policy], argv: list[str] | None = None, prog: str = "archscope policy") -> None:
+    """Build a policy with ``make`` and serve it, with the port, address and key options of ``archscope policy``.
+    The key is checked before the policy is built, so a wrong key fails before a model loads."""
+    parser = argparse.ArgumentParser(prog=prog)
+    _serve_options(parser)
+    args = parser.parse_args(argv)
+    _serve(make, args, parser)
+
+
+def _serve_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--port", type=int, default=8797)
     parser.add_argument("--host", default=LOOPBACK, help="address to listen on; 0.0.0.0 for every interface")
     parser.add_argument("--key", default="default", help="default, env:NAME, file:PATH or saved:NAME")
     parser.add_argument("--no-warmup", action="store_true")
-    args = parser.parse_args(argv)
+
+
+def _serve(make: Callable[[], Policy], args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     try:
         secret = KeyRef.parse(args.key).resolve()
     except ConnectorError as exc:
         parser.error(str(exc))
     started = time.perf_counter()
-    host = PolicyHost(load_object(args.spec)(), warmup=not args.no_warmup)
+    host = PolicyHost(make(), warmup=not args.no_warmup)
     log = lambda message: print(f"[archscope policy] {message}", flush=True)
     log(f"{host.spec.name} ready in {time.perf_counter() - started:.0f}s; key {args.key} ({fingerprint(secret)})")
     serve_threaded(host, POLICY_METHODS, args.port, log, host=args.host, secret=secret)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="archscope policy", description="Serve a policy to the archscope app.")
+    parser.add_argument(
+        "spec", help="module:Class or path/to/file.py:Class implementing archscope.robot.interfaces.Policy"
+    )
+    _serve_options(parser)
+    args = parser.parse_args(argv)
+    _serve(lambda: load_object(args.spec)(), args, parser)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Two demo policies for the fake station's planar arms.
+"""Test fixtures: two policies for the fake station's planar arms. They are not shipped with archscope.
 
 ``Wave`` needs only numpy. It reads the overhead camera's depth, finds the blocks in it, and reports them and each
 gripper's planned path as tracks, the outputs a point-tracking policy would give. ``TinyVisuomotor`` is an untrained
@@ -13,9 +13,9 @@ import dataclasses
 
 import numpy as np
 
-from archscope.robot.fake import ARM_HEIGHT_M, BASES, CAMERA, CAMERA_HEIGHT_M, tip
 from archscope.robot.interfaces import Policy
 from archscope.robot.types import CameraGeometry, PolicySpec, Tracks, Turn
+from tests.fake_station import ARM_HEIGHT_M, BASES, CAMERA, CAMERA_HEIGHT_M, tip
 
 BLOCK_POINTS = 150
 

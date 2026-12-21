@@ -17,9 +17,20 @@ jobs:
       - run: ruff check archscope tests examples space scripts
       - run: mypy
       - run: python -m unittest discover -s tests -t . -v
-      - name: the demo runs an episode (with torch)
-        run: python scripts/smoke.py
-      - name: the demo runs an episode without torch
-        run: |
-          python -m venv /tmp/notorch && /tmp/notorch/bin/pip install -q .
-          /tmp/notorch/bin/python scripts/smoke.py --archscope /tmp/notorch/bin/archscope
+  lerobot:
+    # A real LeRobot checkpoint in a real LeRobot simulator, on a CPU, rendering with OSMesa.
+    runs-on: ubuntu-latest
+    env:
+      MUJOCO_GL: osmesa
+      PYOPENGL_PLATFORM: osmesa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y libosmesa6 libgl1
+      - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[lerobot]"
+      - run: python -m unittest tests.test_lerobot -v
+      - name: ACT drives LeRobot's ALOHA simulator through the app
+        run: python scripts/smoke.py aloha --chunks 2

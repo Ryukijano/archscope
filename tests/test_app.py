@@ -13,17 +13,17 @@ from http.server import ThreadingHTTPServer
 import numpy as np
 
 from archscope import connectors, rpc
-from archscope.robot.fake import FakeStation, PlanarArms
 from archscope.robot.interfaces import check_compatible
 from archscope.robot.loop import Driver
 from archscope.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
 from archscope.robot.types import Camera, PolicySpec, Turn
 from archscope.web.app import App, ConnectedPolicy, ConnectedRobot
 from archscope.web.server import make_handler
+from tests.fake_station import FakeStation, PlanarArms
 
 
 def host(name: str) -> PolicyHost:
-    return PolicyHost(rpc.load_object(f"archscope.policies.demo:{name}")())
+    return PolicyHost(rpc.load_object(f"tests.fake_policies:{name}")())
 
 
 def drive(policy: PolicyHost, steps: int):
@@ -66,7 +66,7 @@ class LoopTest(unittest.TestCase):
         self.assertAlmostEqual(after[0] - before[0], 0.03, delta=0.004)
 
     def test_a_chunk_of_the_wrong_width_is_rejected(self):
-        class Wide(rpc.load_object("archscope.policies.demo:Wave")):
+        class Wide(rpc.load_object("tests.fake_policies:Wave")):
             def act(self, images, state, prompt, **depth_and_geometry):
                 return Turn(kind="action", chunk=np.zeros((10, 9)))
 
@@ -176,6 +176,22 @@ class HttpTest(unittest.TestCase):
 
         self.app.robot.embodiment.poses = broken
         self.assertEqual(self.json("/api/robot")[0], 500)
+
+    def test_jog_closes_the_loop_when_the_robot_lags(self):
+        station = self.app.robot.station
+        play = station.play
+
+        def lagging(knots):  # the robot covers only half of each move it is given
+            start = station.state().joints
+            reached = play(knots).joints
+            station.joints = start + 0.5 * (reached - start)
+            return station.state()
+
+        station.play = lagging
+        before = self.json("/api/robot")[1]["arms"]["left"]["pos"]
+        status, body = self.json("/api/jog", {"arm": "left", "delta": [0.03, 0, 0]})
+        self.assertEqual(status, 200, body)
+        np.testing.assert_allclose(np.subtract(body["arms"]["left"]["pos"], before), [0.03, 0, 0], atol=0.004)
 
     def test_manual_control_is_refused_while_the_policy_drives(self):
         self.json("/api/run", {"prompt": "push", "chunks": 200})

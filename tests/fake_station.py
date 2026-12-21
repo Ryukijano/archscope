@@ -1,7 +1,6 @@
-"""A station and robot that need only numpy and Pillow: two planar three-joint arms over a table, drawn top-down.
-
-It lets anyone run the whole app without a GPU or simulator, and gives the tests something real to drive.
-A closed gripper within 4 cm of a block carries it.
+"""Test fixture: a station and robot that need only numpy and Pillow, two planar three-joint arms over a table
+drawn top-down, so the app's tests can drive a whole episode without a simulator. A closed gripper within 4 cm of a
+block carries it. It is not shipped with archscope.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ class FakeStation(Station):
             simulator="archscope fake station (numpy, no physics)",
             task="blocks",
             suggested_prompt="push the red block to the right",
-            embodiment="archscope.robot.fake:PlanarArms",
+            embodiment="tests.fake_station:PlanarArms",
             view={"target": [0.25, 0.0, 0.0], "dist": 1.2, "yaw": 0.0, "pitch": 86.0},
         )
 

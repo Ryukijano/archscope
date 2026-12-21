@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "archscope"
 version = "0.1.0"
-description = "See inside any PyTorch model, and watch a robot policy built on it act in a simulator."
+description = "See inside a robot policy while it acts: LeRobot checkpoints in LeRobot simulators, or any PyTorch policy."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
@@ -14,6 +14,9 @@ dependencies = ["numpy>=1.24", "pillow>=9"]
 [project.optional-dependencies]
 torch = ["torch>=2.1"]
 hf = ["torch>=2.1", "transformers>=4.45"]
+# LeRobot policies and simulators; LeRobot itself needs Python 3.12 or newer.
+lerobot = ["lerobot[aloha,smolvla]>=0.7.1,<0.8; python_version >= '3.12'"]
+libero = ["lerobot[aloha,smolvla,libero]>=0.7.1,<0.8; python_version >= '3.12' and sys_platform == 'linux'"]
 dev = ["torch>=2.1", "ruff==0.17.8", "mypy==2.5.0"]
 
 [project.scripts]

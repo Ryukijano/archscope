@@ -1,29 +1,27 @@
 # archscope
 
-See inside a robot policy while it runs. Any PyTorch policy works once it has a small adapter.
+See inside a robot policy while it runs. Any [LeRobot](https://github.com/huggingface/lerobot) checkpoint runs in any LeRobot simulator with no code; any other PyTorch policy needs a small adapter.
 
-![Ora driving two YAM arms in Isaac Sim, with its action tokens, planned gripper paths and timings for step 1](docs/ora-isaac.png)
-
-*One of the included examples: Ora, a 9.4B vision-language-action model, on two YAM arms in Isaac Sim.*
+![ACT driving LeRobot's ALOHA simulator: the scene, the camera frame ACT saw, its 14 action columns over the chunk, and the step that solved the task](docs/demo.png)
 
 archscope has two parts:
 
 1. A `torch.summary` for current models. It folds repeated layers into patterns such as `8 × [GatedDeltaNet ×3, Attention]`, labels each module by kind (attention, recurrent, MLP, norm, vision), and reads a 9B-parameter Hugging Face model in about 3 seconds without downloading its weights.
-2. A local web app for robot policies. You type a task and the policy drives a robot in a simulator. For each step the page shows the camera frames the model saw, the text it wrote, the action it chose, where each gripper went, and how strongly each module responded. You can also take over: orbit the camera, jog the arms, move objects, then hand the scene back to the policy.
+2. A local web app for robot policies. You type a task and the policy drives a robot in a simulator. For each step the page shows the camera frames the model saw, the text it wrote, the action it chose, where each gripper went, whether the task was solved, and how strongly each module responded. You can also take over: orbit the camera, jog the arm, move objects, then hand the scene back to the policy.
 
-The app is not tied to one model or robot. A policy adapter declares what the model reads and emits, a robot adapter turns its actions into joint targets, and the app checks that the two match before it runs anything. Section 3 shows how to write a policy adapter.
+The app is not tied to one model or robot. A policy adapter declares what the model reads and emits, a robot adapter turns its actions into what the simulator accepts, and the app checks that the two match before it runs anything.
 
-Policies with adapters in this repository:
+What has been run through it:
 
-| Policy | What it is | Robot | Where |
-|---|---|---|---|
-| Ora | 9.4B vision-language-action model from Amazon FAR | two YAM arms in Isaac Sim | [`examples/ora_yam/`](examples/ora_yam/), and the Space |
-| TinyVisuomotor | untrained conv+MLP, for trying the app | two planar arms drawn in numpy | `archscope demo` |
-| Wave | scripted; reads depth and draws 3D tracks | two planar arms drawn in numpy | `archscope demo --policy archscope.policies.demo:Wave` |
+| Policy | Robot and simulator | Result |
+|---|---|---|
+| [SmolVLA](https://huggingface.co/lerobot/smolvla_libero) (LeRobot) | Franka Panda in LIBERO-Object | 10/10 tasks solved; `lerobot-eval` also 10/10 |
+| [ACT](https://huggingface.co/lerobot/act_aloha_sim_transfer_cube_human) (LeRobot) | ALOHA, transfer cube | 7/10 episodes solved; `lerobot-eval` also 7/10 |
+| [Ora](https://huggingface.co/Amazon-FAR/Ora-BF16) (own adapter) | two YAM arms in Isaac Sim | runs; task success not measured. See section 4 |
 
 ## Quick start
 
-None of these needs a GPU on your machine.
+None of these needs a GPU on your machine: the default demo is ACT, which runs on a CPU.
 
 ### In the browser
 
@@ -38,15 +36,15 @@ docker run --rm -p 8798:8798 archscope        # then open http://localhost:8798/
 
 ### With pip
 
-Python 3.10 or newer:
+Python 3.12 or newer for LeRobot:
 
 ```bash
-pip install "archscope[hf] @ git+https://github.com/Ryukijano/archscope"
-archscope demo --open                         # the app on a built-in robot drawn in numpy
+pip install "archscope[lerobot,hf] @ git+https://github.com/Ryukijano/archscope"
+MUJOCO_GL=egl archscope demo --open                  # ACT in LeRobot's ALOHA simulator; MUJOCO_GL=osmesa without a GPU
 archscope summary Qwen/Qwen3.5-9B --html qwen.html   # a model's structure, as a table and a file you can share
 ```
 
-For the app alone, `pip install "archscope @ git+..."` installs only numpy and Pillow. Model summaries need torch and transformers, which `[hf]` adds. Newer architectures need a transformers version that knows them; Qwen3.5, for example, needs transformers 5.x.
+`[lerobot]` adds LeRobot with its ALOHA simulator and SmolVLA; `[libero]` adds LIBERO (Linux). Model summaries need torch and transformers, which `[hf]` adds; newer architectures need a transformers version that knows them (Qwen3.5 needs transformers 5.x). The app itself, without LeRobot, needs only numpy and Pillow and Python 3.10.
 
 ## 1. Summarize a model
 
@@ -84,15 +82,29 @@ import archscope
 print(archscope.summary(model))
 ```
 
-## 2. Try the app without a GPU or simulator
+## 2. Run a LeRobot policy
 
 ```bash
-archscope demo                                          # http://127.0.0.1:8798/
+archscope demo                     # ACT in ALOHA, transfer cube: CPU is enough
+archscope demo libero              # SmolVLA in LIBERO-Object: wants a GPU; pip install "archscope[libero]"
+archscope demo --policy HUB_ID --env ENV_TYPE --task TASK [--rename SIM=POLICY ...]   # any other pairing
 ```
 
-This runs two planar arms drawn with numpy, driven by an untrained conv+MLP policy. The motion is meaningless, but the architecture view, the per-step activations and the controls all work. Without torch installed it uses a scripted numpy policy instead, and everything except the architecture view still works. The page is up in about a second either way.
+Any LeRobot checkpoint loads by its Hub id, and any LeRobot simulator by its env type and task. archscope builds both the way `lerobot-eval` does: the same processors, the simulator's own pre- and postprocessing, and the same seeds. `--rename` maps the simulator's camera names to the checkpoint's, as `lerobot-eval --rename_map` does.
 
-![The demo: two planar arms and three blocks drawn top-down, the step list, the action chunk plot and the manual controls](docs/demo.png)
+One turn on the page is one refill of the policy's action queue: `select_action` is called `n_action_steps` times on one observation, which is exactly what `lerobot-eval` executes before the policy looks again. Policies that read an observation history (`n_obs_steps > 1`, such as Diffusion Policy) or ensemble a new chunk every step are refused with the reason instead of being run differently.
+
+[`scripts/lerobot_parity.py`](scripts/lerobot_parity.py) checks this claim for a checkpoint: it runs `lerobot-eval` and the same episodes through archscope, compares the success counts, and checks that the first batch the policy receives is identical. The results in the table above come from it.
+
+For the camera, jog and object controls, archscope reaches into the simulator's MuJoCo model: LIBERO, ALOHA and Meta-World are supported. The view camera is MuJoCo's free camera, so moving it changes nothing the policy sees. Jogging is available where the actions are end-effector deltas (LIBERO).
+
+To run the simulator and the policy in separate processes or on separate machines:
+
+```bash
+archscope lerobot station libero --task libero_object --port 8796
+archscope lerobot policy lerobot/smolvla_libero --rename image=camera1 image2=camera2 --port 8797
+archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797
+```
 
 ## 3. Bring your own model
 
@@ -135,7 +147,7 @@ def act(self, images, state, prompt, depth, geometry):
     return Turn(kind="action", chunk=chunk, tracks=(Tracks("object", points),))
 ```
 
-The app draws each group of tracks on every camera frame and on the simulator view, and saves the full arrays and the depth images with the episode. Only policies that mark a camera `depth=True` are passed `depth` and `geometry`; the others are called with three arguments as above. The demo's `Wave` policy shows the whole path: `archscope demo --policy archscope.policies.demo:Wave`.
+The app draws each group of tracks on every camera frame and on the simulator view, and saves the full arrays and the depth images with the episode. Only policies that mark a camera `depth=True` are passed `depth` and `geometry`; the others are called with three arguments as above. The Isaac Sim station renders depth; LeRobot's simulators do not.
 
 ```bash
 archscope policy my_policy.py:MyPolicy --port 8797                                      # in the model's environment
@@ -176,9 +188,9 @@ This is an early research tool.
 | Tested on | Details |
 |---|---|
 | Hardware | DGX Spark (aarch64, GB10); Hugging Face ZeroGPU for the Space |
-| Simulator | Isaac Sim 6.2 |
+| Simulators | LeRobot 0.7.1 with LIBERO and ALOHA; Isaac Sim 6.2 |
 | Summaries | Qwen3.5-9B, Ora, SmolVLM2, Whisper, BERT, DINOv3; DETR needs `pip install timm` |
-| CI | Unit tests, lint, types, and a demo episode with and without torch, on Python 3.10 and 3.12 (Linux x86) |
+| CI | Unit tests, lint and types on Python 3.10 and 3.12; ACT driving the ALOHA simulator through the app on a CPU (Linux x86) |
 
 Known gaps in the Ora example:
 
@@ -190,6 +202,7 @@ Known gaps in the Ora example:
 
 Apache-2.0. This repository contains no model weights, simulator assets or NVIDIA code:
 
+- LeRobot (Apache-2.0) and its simulators are installed from PyPI; checkpoints download from the Hugging Face Hub.
 - Ora (Apache-2.0) is imported from your own checkout.
 - The YAM robot description (i2rt, MIT) is generated locally by the example's export step.
 - The optional Isaac Sim WebRTC viewer is NVIDIA's own sample, which you obtain separately.

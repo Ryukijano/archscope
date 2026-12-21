@@ -11,13 +11,13 @@ from pathlib import Path
 import numpy as np
 
 from archscope import connectors, rpc
-from archscope.policies.demo import Wave
-from archscope.robot.fake import CAMERA, OBJECTS, FakeStation, PlanarArms
 from archscope.robot.interfaces import STATION_METHODS, Policy, check_compatible
 from archscope.robot.loop import Driver, save
 from archscope.robot.policy_host import POLICY_METHODS, PolicyHost, RemotePolicy
 from archscope.robot.station import RemoteStation
 from archscope.robot.types import CameraGeometry, Observation, Tracks, Turn, from_wire
+from tests.fake_policies import Wave
+from tests.fake_station import CAMERA, OBJECTS, FakeStation, PlanarArms
 
 
 class GeometryTest(unittest.TestCase):
@@ -167,7 +167,7 @@ class WireTest(unittest.TestCase):
 
 class SpecTest(unittest.TestCase):
     def test_policies_that_do_not_ask_for_depth_are_unchanged(self):
-        from archscope.policies.demo import TinyVisuomotor
+        from tests.fake_policies import TinyVisuomotor
 
         self.assertFalse(any(c.depth for c in TinyVisuomotor().describe().cameras))
 

@@ -115,6 +115,7 @@ class StationInfo:
     suggested_prompt: str = ""
     embodiment: str = ""
     view: dict[str, Any] = field(default_factory=dict)
+    actions: tuple[str, ...] = ()  # what each action column means, when the station knows
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,8 @@ class RobotState:
     joints: np.ndarray
     sim_time: float
     free_run: bool = False
+    success: bool = False  # the simulator reports the task solved in this episode
+    ended: bool = False  # the episode is over; the station needs a reset before it moves again
 
 
 @dataclass(frozen=True)

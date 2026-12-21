@@ -99,7 +99,7 @@ class SpecTest(Isolated):
 
 def serve_policy(secret: bytes) -> int:
     ready, port = threading.Event(), []
-    host = PolicyHost(rpc.load_object("archscope.policies.demo:Wave")())
+    host = PolicyHost(rpc.load_object("tests.fake_policies:Wave")())
     threading.Thread(
         target=rpc.serve_threaded,
         args=(host, POLICY_METHODS, 0),

@@ -20,7 +20,7 @@ All of them are in `archscope/robot/`.
 | `types.py` | Every value that crosses a process boundary: `PolicySpec`, `StationInfo`, `Observation`, `RobotState`, `Turn`, `Body`, `ArmPose`, `Box`, `CameraGeometry`, `Tracks`. Each validates itself on construction. |
 | `interfaces.py` | `Policy` (what a model author writes), `Embodiment` (the robot adapter), `Station` (the simulator), and `PolicyService` (a hosted policy as the app sees it). `check_compatible` compares a policy's declared kinds and cameras with the robot's. |
 | `policy_host.py` | `PolicyHost` wraps a `Policy`. It checks each turn against the spec and, for torch models, records architecture and activations. `RemotePolicy` reaches a host in another process. |
-| `station.py` | `RemoteStation`: the `Station` interface over RPC. |
+| `station.py` | `RemoteStation`: the `Station` interface over RPC. `OneThreadStation`: an in-process station whose calls all run on the thread that built it, for simulators that render with OpenGL or EGL. |
 | `loop.py` | `Driver.step()`: observe, ask the policy, plan joint targets, play them. `Step.record()` is the JSON shape stored in `steps.jsonl` and shown on the page. |
 
 ## Depth, camera geometry and tracks
@@ -35,8 +35,22 @@ All of them are in `archscope/robot/`.
 
 In-process and remote implementations are interchangeable:
 
-- `FakeStation` and `RemoteStation` both implement `Station`.
+- `LeRobotStation`, the Isaac station, `OneThreadStation` and `RemoteStation` all implement `Station`.
 - `PolicyHost` and `RemotePolicy` both satisfy `PolicyService`.
+
+## LeRobot
+
+`archscope/lerobot/` runs LeRobot checkpoints in LeRobot simulators. LeRobot is imported only when a policy or station is built.
+
+| File | Contents |
+|---|---|
+| `policy.py` | `LeRobotPolicy`: a checkpoint and its processors, loaded as `lerobot-eval` loads them. One turn calls `select_action` `n_action_steps` times on one observation. Checkpoints whose queue would make that differ from `lerobot-eval` are refused. |
+| `station.py` | `LeRobotStation`: a simulator built with `make_env`, stepped through the environment's own pre- and postprocessors. Frames cross as 8-bit images. Success and episode end come back in `RobotState`. |
+| `embodiment.py` | `LeRobotRobot`: actions pass through unchanged. Kinds name column counts, so `lerobot.state.8` meets `lerobot.state.8`. |
+| `robots.py` | Per-simulator column names, how to hold still, and where the gripper is. No LeRobot import. |
+| `mujoco_scene.py` | The free view camera, its `CameraGeometry`, and movable objects, through the simulator's MuJoCo model. |
+
+`scripts/lerobot_parity.py` compares a checkpoint's success under archscope with `lerobot-eval` on the same seeds. The test suite's `tests/fake_station.py` and `tests/fake_policies.py` are fixtures for driving the app without a simulator. They are not shipped.
 
 ## Transport
 

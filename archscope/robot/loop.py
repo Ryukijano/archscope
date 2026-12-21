@@ -25,6 +25,8 @@ class Step:
     before: dict[str, ArmPose]
     after: dict[str, ArmPose]
     play_ms: float
+    success: bool = False
+    ended: bool = False
 
     def record(self, frames: dict[str, str], extra: dict[str, Any] | None = None) -> dict[str, Any]:
         """The step as stored in ``steps.jsonl`` and shown on the page; ``frames`` maps camera key to image URL and
@@ -51,6 +53,8 @@ class Step:
                 for t in turn.tracks
             ],
             "has_activations": turn.activations is not None,
+            "success": self.success,
+            "ended": self.ended,
             **(extra or {}),
         }
 
@@ -88,6 +92,8 @@ class Driver:
             before=self.embodiment.poses(obs.joints),
             after=self.embodiment.poses(played.joints),
             play_ms=play_ms,
+            success=played.success,
+            ended=played.ended,
         )
         self.seq += 1
         return step

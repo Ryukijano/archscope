@@ -2,8 +2,11 @@
 
 archscope summary Qwen/Qwen3.5-9B            # the model as a folded table, no weights downloaded
 archscope view Qwen/Qwen3.5-9B               # the same, as a web page
-archscope demo                               # fake robot and demo policy, no GPU or simulator
-archscope policy my_policy.py:MyPolicy       # serve a policy (often from its own Python environment)
+archscope demo                               # ACT driving LeRobot's ALOHA simulator, on a CPU
+archscope demo libero                        # SmolVLA in LIBERO, on a GPU
+archscope lerobot station libero --task libero_object     # serve a LeRobot simulator
+archscope lerobot policy lerobot/smolvla_libero --rename image=camera1 image2=camera2
+archscope policy my_policy.py:MyPolicy       # serve any other policy (often from its own Python environment)
 archscope serve --station tcp://127.0.0.1:8796 --policy tcp://127.0.0.1:8797
 archscope connectors check                   # test every link in the connector file
 archscope key show                           # this user's link key, for the other end of a link
@@ -14,7 +17,24 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Demo:
+    policy: str
+    env: str
+    task: str
+    rename: tuple[tuple[str, str], ...] = ()
+
+
+DEMOS = {
+    # ACT, 52M parameters: runs on a CPU. Its model card reports 83% success on this task.
+    "aloha": Demo("lerobot/act_aloha_sim_transfer_cube_human", "aloha", "AlohaTransferCube-v0"),
+    # SmolVLA, 0.45B parameters: wants a GPU. Fine-tuned on the LIBERO suites.
+    "libero": Demo("lerobot/smolvla_libero", "libero", "libero_object", (("image", "camera1"), ("image2", "camera2"))),
+}
 
 
 def _web_options(parser: argparse.ArgumentParser) -> None:
@@ -39,11 +59,17 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--trust-remote-code", action="store_true")
     _web_options(p)
 
-    p = commands.add_parser("demo", help="the full app on a fake robot, CPU only")
-    p.add_argument(
-        "--policy",
-        help="module:Class; default TinyVisuomotor (a small torch network), or Wave when torch is not installed",
+    p = commands.add_parser(
+        "demo",
+        help="a LeRobot checkpoint driving a LeRobot simulator, in this process (pip install archscope[lerobot])",
     )
+    p.add_argument("preset", nargs="?", default="aloha", choices=sorted(DEMOS), help="which pairing; default aloha")
+    p.add_argument("--policy", help="override: Hub id or path of a LeRobot checkpoint")
+    p.add_argument("--env", help="override: LeRobot env type")
+    p.add_argument("--task", help="override: the env's task or suite")
+    p.add_argument("--task-id", type=int, default=0)
+    p.add_argument("--rename", nargs="*", metavar="SIM=POLICY", help="override: camera names, e.g. image=camera1")
+    p.add_argument("--device", help="cuda, cpu or mps; default: the checkpoint's, or cpu without a GPU")
     _web_options(p)
 
     p = commands.add_parser("policy", help="serve a policy to the app")
@@ -52,6 +78,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 for every interface")
     p.add_argument("--key", default="default", help="default, env:NAME, file:PATH or saved:NAME (docs/connectors.md)")
     p.add_argument("--no-warmup", action="store_true")
+
+    p = commands.add_parser("lerobot", help="serve a LeRobot simulator or policy checkpoint (needs lerobot)")
+    p.add_argument("part", choices=["station", "policy"])
+    p.add_argument("rest", nargs=argparse.REMAINDER, help="see archscope lerobot station|policy --help")
 
     p = commands.add_parser("serve", help="the app, linked to a station, a policy and a stream by connectors")
     _connectors_option(p)
@@ -208,13 +238,40 @@ def _key(args: argparse.Namespace) -> None:
     print(f"fingerprint {fingerprint(secret)}", file=sys.stderr)
 
 
-def _demo_policy() -> str:
+def _demo(args: argparse.Namespace) -> None:
     from importlib.util import find_spec
 
-    if find_spec("torch") is not None:
-        return "archscope.policies.demo:TinyVisuomotor"
-    print("torch is not installed: using the numpy Wave policy (pip install 'archscope[torch]' for a real network)")
-    return "archscope.policies.demo:Wave"
+    if find_spec("lerobot") is None:
+        sys.exit('archscope demo runs a LeRobot checkpoint: pip install "archscope[lerobot]"')
+    import torch
+
+    from archscope.connectors import Role
+    from archscope.lerobot.embodiment import LeRobotRobot
+    from archscope.lerobot.policy import LeRobotPolicy
+    from archscope.lerobot.station import LeRobotStation
+    from archscope.robot.policy_host import PolicyHost
+    from archscope.robot.station import OneThreadStation
+    from archscope.web.app import ConnectedPolicy, ConnectedRobot
+    from archscope.web.links import Links
+
+    demo = DEMOS[args.preset]
+    path, env, task = args.policy or demo.policy, args.env or demo.env, args.task or demo.task
+    rename = dict(pair.split("=", 1) for pair in args.rename) if args.rename is not None else dict(demo.rename)
+    device = args.device or (None if torch.cuda.is_available() else "cpu")
+    print(f"[archscope] loading {path} and the {env} simulator ({task}, task {args.task_id})", flush=True)
+    station = OneThreadStation(lambda: LeRobotStation(env, task=task, task_id=args.task_id))
+    host = PolicyHost(LeRobotPolicy(path, rename=rename, device=device))
+    info = station.info()
+    parts = {
+        "robot": ConnectedRobot(station, LeRobotRobot(info)),
+        "policy": ConnectedPolicy(host, host.info()),
+        "graph": host.graph(),
+    }
+    in_process: dict[Role, str] = {
+        "station": f"{info.simulator} (in this process)",
+        "policy": f"{host.spec.name} (in this process)",
+    }
+    _app(parts, Links(None, in_process=in_process), args)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -229,30 +286,7 @@ def main(argv: list[str] | None = None) -> None:
         forwarded = [args.spec, "--port", str(args.port), "--host", args.host, "--key", args.key]
         serve_policy(forwarded + (["--no-warmup"] if args.no_warmup else []))
     elif args.command == "demo":
-        from archscope.robot.fake import FakeStation, PlanarArms
-        from archscope.robot.policy_host import PolicyHost
-        from archscope.rpc import load_object
-        from archscope.web.app import ConnectedPolicy, ConnectedRobot
-        from archscope.web.links import Links
-
-        station = FakeStation()
-        host = PolicyHost(load_object(args.policy or _demo_policy())())
-        parts = {
-            "robot": ConnectedRobot(station, PlanarArms(station.info())),
-            "policy": ConnectedPolicy(host, host.info()),
-            "graph": host.graph(),
-        }
-        _app(
-            parts,
-            Links(
-                None,
-                in_process={
-                    "station": "fake planar arms (in this process)",
-                    "policy": f"{host.spec.name} (in this process)",
-                },
-            ),
-            args,
-        )
+        _demo(args)
     elif args.command == "serve":
         _serve(args)
     elif args.command == "connectors":

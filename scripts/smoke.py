@@ -1,7 +1,7 @@
 """Start `archscope demo`, run a short episode over HTTP and check it finished.
 
-Used by CI against a no-torch install; also handy after any local change:
-    python scripts/smoke.py [--archscope PATH] [--port N]
+Used by CI; also handy after any local change. The first run downloads the checkpoint, so it may take minutes:
+    python scripts/smoke.py [aloha|libero] [--archscope PATH] [--port N] [--chunks N]
 """
 
 from __future__ import annotations
@@ -35,19 +35,28 @@ def wait(predicate, seconds: float, what: str) -> float:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("preset", nargs="?", default="aloha")
     parser.add_argument("--archscope", default="archscope")
     parser.add_argument("--port", type=int, default=8899)
+    parser.add_argument("--chunks", type=int, default=2)
     args = parser.parse_args()
-    process = subprocess.Popen([args.archscope, "demo", "--port", str(args.port), "--runs", "/tmp/archscope-smoke"])
+    command = [args.archscope, "demo", args.preset, "--port", str(args.port), "--runs", "/tmp/archscope-smoke"]
+    process = subprocess.Popen(command)
     try:
-        up = wait(lambda: call(args.port, "/api/config") is not None, 30, "the page")
+        up = wait(lambda: call(args.port, "/api/config") is not None, 900, "the page")
         config = call(args.port, "/api/config")
-        call(args.port, "/api/run", {"prompt": "smoke test", "chunks": 3})
-        ran = wait(lambda: call(args.port, "/api/state")["status"] in ("done", "stopped", "error"), 60, "the episode")
+        if config["problems"]:
+            raise SystemExit(f"the policy cannot drive this robot: {config['problems']}")
+        call(args.port, "/api/run", {"prompt": config["station"]["suggested_prompt"], "chunks": args.chunks})
+        ran = wait(lambda: call(args.port, "/api/state")["status"] in ("done", "stopped", "error"), 900, "the episode")
         state = call(args.port, "/api/state")
         if state["status"] == "error" or not state["steps"]:
             raise SystemExit(f"episode did not run: {state['status']} {state.get('error')}")
-        print(f"page up in {up:.2f} s, {len(state['steps'])} steps in {ran:.2f} s, policy {config['policy']['name']}")
+        actions = sum(len(s["chunk"] or []) for s in state["steps"])
+        print(
+            f"page up in {up:.1f} s; {len(state['steps'])} turns, {actions} actions in {ran:.1f} s; "
+            f"policy {config['policy']['name']} on {config['station']['simulator']}"
+        )
     finally:
         process.terminate()
         process.wait(10)
